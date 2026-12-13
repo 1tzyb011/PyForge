@@ -62,6 +62,7 @@ class ScriptEditor(QObject):
     def __init__(self, file_path=None):
         super().__init__()
         self.window = _load_script_ui()
+        configure_responsive_window(self.window)
         self.window.installEventFilter(self)
         self.window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.editor = self.window.findChild(PythonCodeEditor, "CodeEditor")
