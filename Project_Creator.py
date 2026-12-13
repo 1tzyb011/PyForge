@@ -27,6 +27,7 @@ from Core.project_builder import (
     ProjectCreationError,
 )
 from Core.window_registry import retain_window, switch_window
+from Core.responsive import configure_responsive_window
 
 
 APP_DIR = Path(__file__).resolve().parent
