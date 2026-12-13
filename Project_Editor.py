@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     
 )
 from PySide6.QtUiTools import QUiLoader
+from Core.responsive import prepare_responsive_window
 
 from python_code_editor import PythonCodeEditor
 
@@ -605,6 +606,7 @@ class ProjectEditor(QObject):
     # ----- lifecycle -------------------------------------------------------
 
     def show(self):
+        prepare_responsive_window(self.window)
         self.window.show()
 
     def closeEvent(self, event):
