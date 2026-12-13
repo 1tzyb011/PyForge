@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from PySide6.QtUiTools import QUiLoader
+from Core.responsive import prepare_responsive_window
 
 from Core.project_builder import (
     build_project,
@@ -422,6 +423,7 @@ class ProjectCreator(QObject):
 
 
     def show(self):
+        prepare_responsive_window(self.window)
         self.window.show()
 
 
