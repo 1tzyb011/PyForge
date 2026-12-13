@@ -100,6 +100,7 @@ class ProjectEditor(QObject):
 
 
         self.window = load_ui(BASE_DIR / "ProjectWindow.ui")
+        configure_responsive_window(self.window)
         self.window.setWindowTitle(f"PyForge Project - {self.project_root.name}")
 
         self._connect_actions()
