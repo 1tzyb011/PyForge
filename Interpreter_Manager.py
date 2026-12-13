@@ -43,6 +43,8 @@ class InterpreterManager(QObject):
                 "Failed to load Interpreter_Manager.ui"
             )
 
+        configure_responsive_window(self.window)
+
         self.selected_interpreter = None
 
         self.interpreters = []
