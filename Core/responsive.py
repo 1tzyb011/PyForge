@@ -6,7 +6,7 @@ touch-first Android interface.
 """
 
 from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtWidgets import QDockWidget, QMainWindow
+from PySide6.QtWidgets import QApplication, QDockWidget, QMainWindow
 
 
 class ResponsiveWindowController(QObject):
@@ -25,11 +25,7 @@ class ResponsiveWindowController(QObject):
         self._apply_for_width(window.width())
 
     def _fit_to_available_screen(self):
-        screen = self.window.screen()
-        if screen is None:
-            screen = self.window.primaryScreen() if hasattr(
-                self.window, "primaryScreen"
-            ) else None
+        screen = self.window.screen() or QApplication.primaryScreen()
         if screen is None:
             return
 
