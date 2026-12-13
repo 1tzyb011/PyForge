@@ -9,6 +9,7 @@ import shutil
 from PySide6.QtCore import QFile, QEvent, QObject, QProcess, Qt
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QPlainTextEdit, QTabWidget, QWidget
 from PySide6.QtUiTools import QUiLoader
+from Core.responsive import prepare_responsive_window
 
 from python_code_editor import PythonCodeEditor
 from Core.window_registry import retain_window, switch_window
@@ -470,6 +471,7 @@ class ScriptEditor(QObject):
 
     # ----- lifecycle -------------------------------------------------------
     def show(self):
+        prepare_responsive_window(self.window)
         self.window.show()
 
     def _cleanup_processes(self, *_args):
