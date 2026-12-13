@@ -10,9 +10,20 @@ class _ScreenResizeWatcher(QObject):
     def __init__(self, window):
         super().__init__(window)
         self.window = window
-        handle = window.windowHandle()
-        if handle is not None:
+        self._connected_handle = None
+        window.installEventFilter(self)
+        self._connect_screen()
+
+    def eventFilter(self, watched, event):
+        if watched is self.window and event.type() == QEvent.Type.Show:
+            QTimer.singleShot(0, self._connect_screen)
+        return super().eventFilter(watched, event)
+
+    def _connect_screen(self):
+        handle = self.window.windowHandle()
+        if handle is not None and handle is not self._connected_handle:
             handle.screenChanged.connect(self._screen_changed)
+            self._connected_handle = handle
 
     def _screen_changed(self, _screen):
         QTimer.singleShot(0, lambda: fit_window_to_screen(self.window, recenter=False))
