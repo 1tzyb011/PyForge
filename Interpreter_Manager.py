@@ -22,6 +22,8 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtUiTools import QUiLoader
 
+from Core.responsive import configure_responsive_window
+
 
 PYTHON_RELEASES_URL = (
     "https://peps.python.org/api/python-releases.json"
