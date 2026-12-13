@@ -44,6 +44,8 @@ class ProjectCreator(QObject):
                 "Could not load Project_Creator.ui"
             )
 
+        configure_responsive_window(self.window)
+
         self.project_name_edit = self.find_widget(
             QLineEdit,
             "ProjectNameEdit",
