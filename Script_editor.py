@@ -12,6 +12,7 @@ from PySide6.QtUiTools import QUiLoader
 
 from python_code_editor import PythonCodeEditor
 from Core.window_registry import retain_window, switch_window
+from Core.responsive import configure_responsive_window
 
 BASE_DIR = Path(__file__).resolve().parent
 
