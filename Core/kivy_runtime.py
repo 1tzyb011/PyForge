@@ -113,7 +113,7 @@ def interpreter_for_project(project_root=None, manifest=None, override=None):
         path = Path(override).expanduser()
         if path.is_file():
             return str(path.resolve())
-    return sys.executable
+    return default_interpreter()
 
 
 def default_interpreter():
