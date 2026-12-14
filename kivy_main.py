@@ -29,6 +29,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.spinner import Spinner
 from kivy.uix.textinput import TextInput
 from kivy.uix.treeview import TreeView, TreeViewLabel
+from kivy.storage.jsonstore import JsonStore
 
 from pygments.lexers import PythonLexer
 
@@ -109,7 +110,7 @@ def _text_input(text="", hint="", multiline=False, readonly=False):
 
 
 class TerminalCommandInput(TextInput):
-    """Single-line terminal command field with shell-history shortcuts."""
+    """Focus sink that forwards keyboard input to the active terminal session."""
 
     def __init__(self, app, **kwargs):
         self.app = app
@@ -157,6 +158,7 @@ class PyForgeApp(App):
         self.project_manifest = None
         self.project_metadata = {}
         self.selected_interpreter = None
+        self.settings_store = None
         self._interpreter_scan_thread = None
         self.open_tabs = []
         self.active_tab = None
@@ -179,6 +181,11 @@ class PyForgeApp(App):
         Window.clearcolor = _BG
         try:
             default_projects_dir(self.user_data_dir).mkdir(parents=True, exist_ok=True)
+            self.settings_store = JsonStore(
+                str(Path(self.user_data_dir) / "settings.json")
+            )
+            if self.settings_store.exists("python"):
+                self.selected_interpreter = self.settings_store.get("python").get("path")
         except OSError as exc:
             # Keep the application launchable; the user can select another path.
             import logging
@@ -1475,6 +1482,8 @@ class PyForgeApp(App):
                 status_message = f"Project interpreter set to Python {chosen['version']}"
             else:
                 self.selected_interpreter = chosen["path"]
+                if self.settings_store is not None:
+                    self.settings_store.put("python", path=chosen["path"])
                 status_message = f"Default interpreter set to Python {chosen['version']}"
             popup.dismiss()
             self.set_status(status_message)
