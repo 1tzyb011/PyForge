@@ -14,8 +14,8 @@ to compact screens and larger desktop or external displays.
 - Project explorer with nested folders, file creation and refresh.
 - Create/open/save projects and scripts, using the portable `.forproj`
   manifest format. Existing `pyforge.json` projects are also recognised.
-- Project-specific Python interpreter selection and optional `.venv`
-  creation on desktop.
+- Installed Python interpreter discovery and selection, saved project-level
+  interpreter preferences, and optional `.venv` creation on desktop.
 - Run and stop Python scripts with streamed stdout, stderr and stdin.
 - Run Console, Terminal and Problems panels.
 - Persistent terminal sessions using a real PTY on POSIX desktop systems.
@@ -75,6 +75,8 @@ omit pywinpty, but that fallback does not support full-screen terminal apps.
 - Android shared-storage import/export and runtime package installation are
   not implemented yet.
 - Windows ConPTY support depends on the Windows version and the pywinpty runtime.
+- The original Qt interpreter-release download/catalog workflow has not yet
+  been ported; the Kivy manager currently discovers and selects installed Python versions.
 - Debugger, Git UI, breakpoints, refactoring, code completion and full language
   server support are not implemented.
 - External-display behavior, Android APK builds and Windows/Linux release
