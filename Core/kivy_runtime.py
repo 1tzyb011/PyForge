@@ -25,6 +25,7 @@ def safe_project_name(name):
 def create_project(parent, name):
     name = safe_project_name(name)
     parent = Path(parent).expanduser()
+    parent.mkdir(parents=True, exist_ok=True)
     root = parent / name
     if root.exists():
         raise ProjectError(f"{root} already exists.")
