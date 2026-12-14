@@ -13,8 +13,8 @@ They are not part of the active dependency set or launch path.
 - Project explorer, nested folders, create file/folder and refresh.
 - Project creation using the shared project builder on desktop.
 - Portable `.forproj` and legacy `pyforge.json` project loading.
-- Desktop interpreter discovery, per-project virtualenv selection and
-  requirements installation through the integrated terminal.
+- Desktop interpreter discovery and selection, saved project interpreter
+  preferences, per-project virtualenv selection and requirements installation.
 - Python script execution with streamed stdout/stderr, stdin and stop.
 - Syntax diagnostics in a dedicated Problems panel.
 - Separate Run Console, Terminal and Problems panels.
@@ -58,6 +58,7 @@ buildozer android debug
 
 - Android shared-storage import/export and runtime dependency workflow.
 - Windows ConPTY support for full-screen terminal applications.
+- The original Python release catalog/download workflow from the Qt interpreter manager.
 - GUI debugger, breakpoints, Git operations, code completion, refactoring and
   language-server integration.
 - Save-confirmation flow on application shutdown.
