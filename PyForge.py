@@ -2,14 +2,16 @@
 
 import sys
 
-from Core.diagnostics import install_diagnostics
+from Core.diagnostics import install_diagnostics, start_ui_freeze_watchdog
 from kivy_main import PyForgeApp
 
 
 def main():
     install_diagnostics()
     target = sys.argv[1] if len(sys.argv) > 1 else None
-    PyForgeApp(launch_target=target).run()
+    app = PyForgeApp(launch_target=target)
+    start_ui_freeze_watchdog(app)
+    app.run()
     return 0
 
 
