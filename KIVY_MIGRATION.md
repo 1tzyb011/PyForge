@@ -28,9 +28,10 @@ POSIX desktop terminals use a real pseudo-terminal with an interactive user
 shell, streamed output, terminal-size updates and Ctrl+C. The shell is
 persistent across commands and each terminal tab is a separate session.
 
-The Windows fallback uses a persistent cmd.exe or PowerShell process with
-redirected pipes. It is suitable for standard command-line work but is not a
-Windows ConPTY emulator, so full-screen TUI applications are not guaranteed.
+Windows uses pywinpty and the native ConPTY interface, providing terminal
+input/output, resize and Ctrl+C support for interactive console applications.
+A basic redirected-shell fallback remains for installations without pywinpty;
+full-screen TUI support is limited in that fallback.
 
 Android apps do not get a general-purpose OS shell. PyForge therefore exposes
 its Run Console and embedded Python runner on Android instead of pretending
