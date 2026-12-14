@@ -10,6 +10,10 @@ on:
       - master
   workflow_dispatch:
 
+concurrency:
+  group: pyforge-${{ github.workflow }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
