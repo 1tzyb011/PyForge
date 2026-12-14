@@ -83,6 +83,8 @@ def _button(text, callback=None, width=None, color=None):
 
 
 def _label(text, size=13, color=None, bold=False, **kwargs):
+    if "width" in kwargs:
+        kwargs.setdefault("size_hint_x", None)
     widget = Label(
         text=str(text), size_hint_y=None, height=dp(kwargs.pop("height", 26)),
         font_size=f"{size}sp", color=color or _TEXT,
@@ -145,8 +147,9 @@ class PyForgeApp(App):
 
     def build(self):
         Window.clearcolor = _BG
-        Window.minimum_width = dp(420)
-        Window.minimum_height = dp(360)
+        if not ANDROID:
+            Window.minimum_width = dp(620)
+            Window.minimum_height = dp(420)
         self._build_shell()
         self._show_welcome()
         Window.bind(size=self._on_window_size, on_keyboard=self._on_keyboard)
@@ -208,25 +211,33 @@ class PyForgeApp(App):
 
     def _build_toolbar(self):
         bar = BoxLayout(
-            orientation="horizontal", size_hint_y=None,
+            orientation="horizontal", size_hint=(None, None),
             height=dp(48), padding=(dp(7), dp(5)), spacing=dp(5),
         )
         brand = _label("PyForge", 19, _TEXT, True, width=dp(105))
         bar.add_widget(brand)
         actions = [
-            ("New", self.new_project, 62),
+            ("New Project", self.new_project, 96),
+            ("New File", self.new_file, 78),
             ("Open Project", self.open_project_dialog, 105),
             ("Open File", self.open_file_dialog, 85),
             ("Save", self.save_active, 62),
             ("Run  F5", self.run_active, 82),
             ("Stop", self.stop_run, 62),
             ("Terminal +", self.new_terminal, 96),
+            ("Install deps", self.install_requirements, 95),
             ("Explorer", self.toggle_sidebar, 76),
         ]
         for title, callback, width in actions:
             button = _button(title, callback, width, _ACCENT if title.startswith("Run") else None)
             bar.add_widget(button)
-        return bar
+        bar.bind(minimum_width=bar.setter("width"))
+        scroller = ScrollView(
+            size_hint_y=None, height=dp(48), do_scroll_y=False,
+            bar_width=dp(2), scroll_type=["bars", "content"],
+        )
+        scroller.add_widget(bar)
+        return scroller
 
     def _build_sidebar(self):
         sidebar = BoxLayout(
@@ -266,6 +277,7 @@ class PyForgeApp(App):
             button = _button(title, lambda _b, value=name: self.show_panel(value), 104)
             header.add_widget(button)
         header.add_widget(WidgetSpacer())
+        header.add_widget(_button("Ctrl+C", self.interrupt_terminal, 62))
         header.add_widget(_button("Clear", self.clear_panel, 55))
         header.add_widget(_button("Hide", self.hide_bottom_panel, 52))
         self.panel_header = header
@@ -291,6 +303,9 @@ class PyForgeApp(App):
         self.terminal_output.font_size = "12sp"
         self.terminal_input = _text_input(hint="Type a shell command and press Enter.")
         self.terminal_input.bind(on_text_validate=self._send_terminal_input)
+        self.terminal_input.bind(on_key_down=self._terminal_key_down)
+        self.terminal_history = []
+        self._terminal_history_index = 0
         terminal_box = BoxLayout(orientation="vertical", spacing=dp(3))
         self.terminal_tabs_row = BoxLayout(size_hint_y=None, height=dp(28), spacing=dp(3))
         terminal_box.add_widget(self.terminal_tabs_row)
@@ -756,7 +771,8 @@ class PyForgeApp(App):
             return False
         path = record["path"]
         if path is None:
-            return self.save_as(record)
+            self.save_as(record)
+            return False
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(record["editor"].text, encoding="utf-8", newline="\n")
@@ -790,9 +806,10 @@ class PyForgeApp(App):
         cancel.bind(on_release=lambda *_: popup.dismiss())
 
         def accept(*_):
-            path = Path(field.text.strip()).expanduser()
-            if not str(path):
+            raw_path = field.text.strip()
+            if not raw_path:
                 return
+            path = Path(raw_path).expanduser()
             if path.suffix.lower() != ".py" and not path.suffix:
                 path = path.with_suffix(".py")
             try:
@@ -960,7 +977,7 @@ class PyForgeApp(App):
                 item["display"] = (previous + _ANSI_ESCAPE.sub("", value))[-30000:]
             if item is self.active_terminal:
                 self.terminal_output.text = item.get("display", "")
-                self.terminal_output.cursor = (len(self.terminal_output.text), 0)
+                self.terminal_output.cursor = (0, max(0, len(self.terminal_output.text.splitlines()) - 1))
         Clock.schedule_once(render, 0)
 
     def _terminal_exited(self, item, code):
@@ -1008,10 +1025,38 @@ class PyForgeApp(App):
         self.terminal_input.text = ""
         if not self.active_terminal or not self.active_terminal.get("session"):
             return
+        if value.strip():
+            self.terminal_history.append(value)
+            self._terminal_history_index = len(self.terminal_history)
         try:
             self.active_terminal["session"].write(value + "\n")
         except Exception as exc:
             self.set_status(f"Terminal input failed: {exc}", error=True)
+
+    def _terminal_key_down(self, widget, keycode, text, modifiers):
+        key = keycode[1] if isinstance(keycode, (tuple, list)) else str(keycode)
+        if key == "up" and self.terminal_history:
+            self._terminal_history_index = max(0, self._terminal_history_index - 1)
+            widget.text = self.terminal_history[self._terminal_history_index]
+            widget.cursor = (len(widget.text), 0)
+            return True
+        if key == "down" and self.terminal_history:
+            self._terminal_history_index = min(len(self.terminal_history), self._terminal_history_index + 1)
+            widget.text = self.terminal_history[self._terminal_history_index] if self._terminal_history_index < len(self.terminal_history) else ""
+            widget.cursor = (len(widget.text), 0)
+            return True
+        if key.lower() == "c" and "ctrl" in modifiers:
+            self.interrupt_terminal()
+            return True
+        if key.lower() == "l" and "ctrl" in modifiers:
+            self.clear_panel()
+            return True
+        return False
+
+    def interrupt_terminal(self, *_):
+        if self.active_terminal and self.active_terminal.get("session"):
+            self.active_terminal["session"].interrupt()
+            self.set_status("Interrupt sent to terminal")
 
     def _resize_terminals(self):
         for item in self.terminal_sessions:
@@ -1025,7 +1070,13 @@ class PyForgeApp(App):
     def refresh_tree(self, *_):
         if not hasattr(self, "tree"):
             return
-        self.tree.clear_widgets()
+        self.tree_scroll.remove_widget(self.tree)
+        self.tree = TreeView(
+            hide_root=False, indent_level=dp(15), indent_start=dp(8),
+            size_hint_y=None, root_options={"text": "Workspace", "font_size": "13sp"},
+        )
+        self.tree.bind(minimum_height=self.tree.setter("height"))
+        self.tree_scroll.add_widget(self.tree)
         root = self.tree.root
         if not self.current_project:
             root.text = "No project open"
@@ -1143,17 +1194,17 @@ class PyForgeApp(App):
     def _on_keyboard(self, _window, key, _scancode, _codepoint, modifiers):
         ctrl = "ctrl" in modifiers
         shift = "shift" in modifiers
+        if ctrl and shift and key == 115:  # Ctrl+Shift+S
+            self.save_as()
+            return True
         if ctrl and key == 115:  # Ctrl+S
             self.save_active()
             return True
         if ctrl and key == 111:  # Ctrl+O
             self.open_file_dialog()
             return True
-        if ctrl and shift and key == 115:
-            self.save_as()
-            return True
         if ctrl and key == 110:
-            self.new_project()
+            self._new_untitled()
             return True
         if key == 286:  # F5
             self.run_active()
@@ -1180,7 +1231,7 @@ class PyForgeApp(App):
 
 class WidgetSpacer(BoxLayout):
     def __init__(self, **kwargs):
-        super().__init__(size_hint=(None, 1), width=dp(6), **kwargs)
+        super().__init__(size_hint=(1, 1), **kwargs)
 
 
 def subprocess_quote(value):
