@@ -75,9 +75,9 @@ class TerminalSession:
         )
         shell_name = Path(shell).name.lower()
         if shell_name in {"bash", "bash.exe"}:
-            args = [shell, "--noprofile", "--norc", "-i"]
+            args = [shell, "-i"]
         elif shell_name in {"zsh", "zsh.exe"}:
-            args = [shell, "-f", "-i"]
+            args = [shell, "-i"]
         else:
             args = [shell, "-i"]
 
@@ -119,7 +119,7 @@ class TerminalSession:
         candidates.append(os.environ.get("COMSPEC", "cmd.exe"))
         command = candidates[0]
         name = Path(command).name.lower()
-        args = [command, "-NoLogo", "-NoProfile"] if "powershell" in name or name == "pwsh" else [command, "/Q"]
+        args = [command, "-NoLogo"] if "powershell" in name or name == "pwsh" else [command, "/Q"]
         creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         self.process = subprocess.Popen(
             args, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
