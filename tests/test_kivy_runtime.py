@@ -52,3 +52,42 @@ def test_open_project_accepts_legacy_directory(tmp_path):
     assert opened_root == root
     assert manifest.name == "pyforge.json"
     assert metadata["name"] == "Legacy"
+
+
+
+def test_project_virtual_environment_takes_priority(tmp_path):
+    from Core.kivy_runtime import interpreter_for_project
+
+    root = tmp_path / "Project"
+    venv_python = root / ".venv" / (
+        "Scripts" / "python.exe" if os.name == "nt" else "bin" / "python"
+    )
+    venv_python.parent.mkdir(parents=True)
+    venv_python.write_text("stub", encoding="utf-8")
+    configured = tmp_path / "configured-python"
+    configured.write_text("stub", encoding="utf-8")
+
+    resolved = interpreter_for_project(
+        root,
+        {"interpreter": str(configured)},
+        override=sys.executable,
+    )
+
+    assert resolved == str(venv_python.resolve())
+
+
+def test_project_manifest_interpreter_precedes_global_selection(tmp_path):
+    from Core.kivy_runtime import interpreter_for_project
+
+    root = tmp_path / "Project"
+    root.mkdir()
+    configured = tmp_path / "project-python"
+    configured.write_text("stub", encoding="utf-8")
+
+    resolved = interpreter_for_project(
+        root,
+        {"interpreter": str(configured)},
+        override=sys.executable,
+    )
+
+    assert resolved == str(configured.resolve())
