@@ -1,3 +1,2 @@
-# Dependencies for the Kivy cross-platform frontend.
-# Install separately from the legacy PySide6 desktop frontend.
-Kivy>=2.3,<3
+# Same dependency set used by the cross-platform PyForge frontend.
+-r requirements.txt
