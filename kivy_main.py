@@ -106,6 +106,19 @@ def _text_input(text="", hint="", multiline=False, readonly=False):
     return field
 
 
+class TerminalCommandInput(TextInput):
+    """Single-line terminal command field with shell-history shortcuts."""
+
+    def __init__(self, app, **kwargs):
+        self.app = app
+        super().__init__(**kwargs)
+
+    def keyboard_on_key_down(self, window, keycode, text, modifiers):
+        if self.app._terminal_key_down(self, keycode, text, modifiers):
+            return True
+        return super().keyboard_on_key_down(window, keycode, text, modifiers)
+
+
 class ProjectTreeNode(TreeViewLabel):
     def __init__(self, app, path, **kwargs):
         self.app = app
@@ -272,7 +285,13 @@ class PyForgeApp(App):
             orientation="vertical", size_hint_y=None, height=dp(245),
             padding=(dp(5), dp(4)), spacing=dp(3),
         )
-        header = BoxLayout(size_hint_y=None, height=dp(34), spacing=dp(4))
+        header_scroll = ScrollView(
+            size_hint_y=None, height=dp(34), do_scroll_y=False,
+            bar_width=dp(2), scroll_type=["bars", "content"],
+        )
+        header = BoxLayout(
+            size_hint=(None, None), height=dp(34), spacing=dp(4),
+        )
         for title, name in (("Run Console", "console"), ("Terminal", "terminal"), ("Problems", "problems")):
             button = _button(title, lambda _b, value=name: self.show_panel(value), 104)
             header.add_widget(button)
@@ -280,8 +299,10 @@ class PyForgeApp(App):
         header.add_widget(_button("Ctrl+C", self.interrupt_terminal, 62))
         header.add_widget(_button("Clear", self.clear_panel, 55))
         header.add_widget(_button("Hide", self.hide_bottom_panel, 52))
+        header.bind(minimum_width=header.setter("width"))
+        header_scroll.add_widget(header)
         self.panel_header = header
-        panel.add_widget(header)
+        panel.add_widget(header_scroll)
 
         self.panel_stack = BoxLayout(orientation="vertical")
         panel.add_widget(self.panel_stack)
@@ -301,14 +322,27 @@ class PyForgeApp(App):
         self.terminal_output = _text_input(readonly=True)
         self.terminal_output.font_name = "RobotoMono"
         self.terminal_output.font_size = "12sp"
-        self.terminal_input = _text_input(hint="Type a shell command and press Enter.")
+        self.terminal_output.size_hint_y = 1
+        self.terminal_input = TerminalCommandInput(
+            self, hint_text="Type a shell command and press Enter.",
+            multiline=False, size_hint_y=None, height=dp(40),
+            font_size="14sp", background_normal="", background_active="",
+            background_color=_PANEL_ALT, foreground_color=_TEXT,
+            hint_text_color=_MUTED, cursor_color=(0.45, 0.7, 1, 1),
+            padding=(dp(10), dp(9)),
+        )
         self.terminal_input.bind(on_text_validate=self._send_terminal_input)
-        self.terminal_input.bind(on_key_down=self._terminal_key_down)
-        self.terminal_history = []
-        self._terminal_history_index = 0
         terminal_box = BoxLayout(orientation="vertical", spacing=dp(3))
-        self.terminal_tabs_row = BoxLayout(size_hint_y=None, height=dp(28), spacing=dp(3))
-        terminal_box.add_widget(self.terminal_tabs_row)
+        terminal_tabs_scroll = ScrollView(
+            size_hint_y=None, height=dp(28), do_scroll_y=False,
+            bar_width=dp(2), scroll_type=["bars", "content"],
+        )
+        self.terminal_tabs_row = BoxLayout(
+            size_hint=(None, None), height=dp(28), spacing=dp(3),
+        )
+        self.terminal_tabs_row.bind(minimum_width=self.terminal_tabs_row.setter("width"))
+        terminal_tabs_scroll.add_widget(self.terminal_tabs_row)
+        terminal_box.add_widget(terminal_tabs_scroll)
         terminal_box.add_widget(self.terminal_output)
         terminal_box.add_widget(self.terminal_input)
         self.terminal_box = terminal_box
@@ -391,13 +425,16 @@ class PyForgeApp(App):
             "A Python workspace for desktop and Android",
             15, _MUTED, halign="center",
         ))
+        compact = Window.width < dp(560)
         choices = BoxLayout(
-            orientation="horizontal", size_hint=(None, None),
-            size=(dp(500), dp(50)), spacing=dp(8), pos_hint={"center_x": 0.5},
+            orientation="vertical" if compact else "horizontal",
+            size_hint=(None, None),
+            size=(dp(200), dp(132)) if compact else (dp(500), dp(50)),
+            spacing=dp(8), pos_hint={"center_x": 0.5},
         )
-        choices.add_widget(_button("New Project", self.new_project, 145, _ACCENT))
-        choices.add_widget(_button("Open Project", self.open_project_dialog, 145))
-        choices.add_widget(_button("Open Script", self.open_file_dialog, 145))
+        choices.add_widget(_button("New Project", self.new_project, 180 if compact else 145, _ACCENT))
+        choices.add_widget(_button("Open Project", self.open_project_dialog, 180 if compact else 145))
+        choices.add_widget(_button("Open Script", self.open_file_dialog, 180 if compact else 145))
         page.add_widget(choices)
         page.add_widget(_label(
             "Ctrl+S  Save     Ctrl+O  Open     F5  Run     Ctrl+Shift+S  Save As",
@@ -849,6 +886,9 @@ class PyForgeApp(App):
         if issues:
             self.show_problems(issues)
             return
+        if self.is_android and self.android_runner and self.android_runner.thread and self.android_runner.thread.is_alive():
+            self.show_message("Python is still running", "Stop the current run before starting another.")
+            return
         if (self.run_session and self.run_session.process and
                 self.run_session.process.poll() is None):
             self.show_message("Python is still running", "Stop the current run before starting another.")
@@ -887,7 +927,7 @@ class PyForgeApp(App):
 
     def _append_console(self, value, is_error=False):
         self.console_view.text += value
-        self.console_view.cursor = (len(self.console_view.text), 0)
+        self.console_view.cursor = (0, max(0, len(self.console_view.text.splitlines()) - 1))
         if is_error:
             self.set_status("Program wrote to stderr", error=True)
 
@@ -934,16 +974,20 @@ class PyForgeApp(App):
             )
             return
         cwd = self.current_project or Path.home()
+        rows, columns = self._terminal_dimensions()
         item = {
             "session": None,
             "screen": None,
             "stream": None,
             "name": f"Terminal {len(self.terminal_sessions) + 1}",
+            "cwd": str(cwd),
+            "history": [],
+            "history_index": 0,
             "closed": False,
         }
         try:
             import pyte
-            item["screen"] = pyte.HistoryScreen(110, 32, history=1000, ratio=0.5)
+            item["screen"] = pyte.HistoryScreen(columns, rows, history=2000, ratio=0.5)
             item["stream"] = pyte.Stream(item["screen"])
         except Exception:
             item["screen"] = None
@@ -951,6 +995,7 @@ class PyForgeApp(App):
             session = TerminalSession(
                 cwd, lambda value, entry=item: self._terminal_output(entry, value),
                 lambda code, entry=item: self._terminal_exited(entry, code),
+                rows=rows, columns=columns,
             ).start()
             item["session"] = session
             self.terminal_sessions.append(item)
@@ -967,9 +1012,20 @@ class PyForgeApp(App):
             if item["screen"] is not None:
                 try:
                     item["stream"].feed(value)
-                    # HistoryScreen retains scrollback; show the live screen
-                    # here and use the separate output widget as a viewport.
-                    item["display"] = "\n".join(item["screen"].display).rstrip()
+                    screen = item["screen"]
+                    history_lines = []
+                    for line in getattr(screen.history, "top", ()):
+                        try:
+                            history_lines.append("".join(
+                                line.get(column, screen.default_char).data
+                                for column in range(screen.columns)
+                            ).rstrip())
+                        except Exception:
+                            history_lines = []
+                            break
+                    item["display"] = "\n".join(
+                        history_lines + list(screen.display)
+                    ).rstrip()
                 except Exception:
                     item["display"] = _ANSI_ESCAPE.sub("", value)
             else:
@@ -1025,24 +1081,27 @@ class PyForgeApp(App):
         self.terminal_input.text = ""
         if not self.active_terminal or not self.active_terminal.get("session"):
             return
+        item = self.active_terminal
         if value.strip():
-            self.terminal_history.append(value)
-            self._terminal_history_index = len(self.terminal_history)
+            item["history"].append(value)
+            item["history_index"] = len(item["history"])
         try:
-            self.active_terminal["session"].write(value + "\n")
+            item["session"].write(value + "\n")
         except Exception as exc:
             self.set_status(f"Terminal input failed: {exc}", error=True)
 
     def _terminal_key_down(self, widget, keycode, text, modifiers):
         key = keycode[1] if isinstance(keycode, (tuple, list)) else str(keycode)
-        if key == "up" and self.terminal_history:
-            self._terminal_history_index = max(0, self._terminal_history_index - 1)
-            widget.text = self.terminal_history[self._terminal_history_index]
+        item = self.active_terminal
+        history = item["history"] if item else []
+        if key == "up" and history:
+            item["history_index"] = max(0, item["history_index"] - 1)
+            widget.text = history[item["history_index"]]
             widget.cursor = (len(widget.text), 0)
             return True
-        if key == "down" and self.terminal_history:
-            self._terminal_history_index = min(len(self.terminal_history), self._terminal_history_index + 1)
-            widget.text = self.terminal_history[self._terminal_history_index] if self._terminal_history_index < len(self.terminal_history) else ""
+        if key == "down" and history:
+            item["history_index"] = min(len(history), item["history_index"] + 1)
+            widget.text = history[item["history_index"]] if item["history_index"] < len(history) else ""
             widget.cursor = (len(widget.text), 0)
             return True
         if key.lower() == "c" and "ctrl" in modifiers:
@@ -1058,11 +1117,25 @@ class PyForgeApp(App):
             self.active_terminal["session"].interrupt()
             self.set_status("Interrupt sent to terminal")
 
+    def _terminal_dimensions(self):
+        width = max(dp(1), getattr(self, "terminal_output", None).width if hasattr(self, "terminal_output") else Window.width)
+        height = max(dp(1), getattr(self, "terminal_output", None).height if hasattr(self, "terminal_output") else dp(200))
+        columns = max(30, int(width / dp(7.5)))
+        rows = max(8, int(height / dp(18)))
+        return rows, columns
+
     def _resize_terminals(self):
+        rows, columns = self._terminal_dimensions()
         for item in self.terminal_sessions:
             session = item.get("session")
             if session:
-                session.resize(32, 110)
+                session.resize(rows, columns)
+            screen = item.get("screen")
+            if screen:
+                try:
+                    screen.resize(lines=rows, columns=columns)
+                except TypeError:
+                    screen.resize(rows, columns)
 
     # ------------------------------------------------------------------
     # Explorer and utilities
@@ -1115,8 +1188,8 @@ class PyForgeApp(App):
             item = self.active_terminal
             if item["screen"] is not None:
                 item["screen"].reset()
-                item["display"] = ""
-                self.terminal_output.text = ""
+            item["display"] = ""
+            self.terminal_output.text = ""
         elif self._panel_name == "problems":
             self.problems_view.text = "No problems detected."
         else:
@@ -1126,12 +1199,12 @@ class PyForgeApp(App):
         if not self.current_project:
             self.show_message("No project", "Open a project first.")
             return
+        if self.is_android:
+            self.show_message("Package installation", "Android dependencies must be bundled into the APK. Runtime pip installation is not enabled.")
+            return
         requirements = self.current_project / "requirements.txt"
         if not requirements.is_file():
             self.show_message("No requirements file", "This project has no requirements.txt.")
-            return
-        if self.is_android:
-            self.show_message("Package installation", "Android dependencies must be included when the APK is built. Runtime pip installation is not enabled.")
             return
         self.new_terminal()
         if self.active_terminal:
