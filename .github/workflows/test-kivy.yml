@@ -1,16 +1,13 @@
 name: Test Kivy migration
 
 on:
-  push:
-    branches:
-      - migration/kivy-cross-platform
   pull_request:
     branches:
       - master
   workflow_dispatch:
 
 concurrency:
-  group: pyforge-${{ github.workflow }}
+  group: pyforge-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
