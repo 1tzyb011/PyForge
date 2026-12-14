@@ -24,7 +24,6 @@ python -m pip install -r requirements.txt pyinstaller
 rm -rf build dist pkg
 python -m PyInstaller --noconfirm --clean --windowed --onedir \
   --name "$NAME" \
-  --collect-all kivy \
   --collect-all pygments \
   --collect-all pyte \
   --add-data "Assets:Assets" \
