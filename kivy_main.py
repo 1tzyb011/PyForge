@@ -723,7 +723,7 @@ class PyForgeApp(App):
 
     def new_file(self, *_):
         if not self.current_project:
-            self.show_message("No project", "Open or create a project first.")
+            self._new_untitled()
             return
         self._text_prompt("New file", "File name (example: utils.py)", "new_file")
 
@@ -933,7 +933,7 @@ class PyForgeApp(App):
         interpreter = interpreter_for_project(
             project_root,
             self.project_metadata if project_root else None,
-            override=None if project_root else self.selected_interpreter,
+            override=self.selected_interpreter,
         )
         try:
             self.run_session = PythonProcess(
@@ -1464,7 +1464,7 @@ class PyForgeApp(App):
             self.open_file_dialog()
             return True
         if ctrl and key == 110:
-            self._new_untitled()
+            self.new_file()
             return True
         if key == 286:  # F5
             self.run_active()
