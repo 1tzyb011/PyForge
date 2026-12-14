@@ -139,10 +139,11 @@ class TerminalSession:
             )
             self._reader.start()
             return
-        except ImportError:
-            # A basic persistent shell remains available if pywinpty is
-            # deliberately omitted from a custom installation.
+        except Exception as exc:
+            # A basic persistent shell remains available if ConPTY is
+            # unavailable in a custom or older Windows environment.
             self._winpty = None
+            self._windows_pty_error = str(exc)
 
         creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         self.process = subprocess.Popen(
@@ -206,8 +207,9 @@ class TerminalSession:
         if self._windows_pty:
             if not self._winpty or not self._winpty.isalive():
                 raise TerminalUnavailable("This terminal session has exited.")
+            normalized = str(value).replace("\r\n", "\n").replace("\n", "\r\n")
             with self._lock:
-                self._winpty.write(str(value))
+                self._winpty.write(normalized)
             return
         if not self.process or self.process.poll() is not None:
             raise TerminalUnavailable("This terminal session has exited.")
@@ -216,6 +218,7 @@ class TerminalSession:
             if self._windows_pipe:
                 if self.process.stdin is None:
                     raise TerminalUnavailable("Terminal input is unavailable.")
+                payload = str(value).replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8", errors="replace")
                 self.process.stdin.write(payload)
                 self.process.stdin.flush()
             else:
