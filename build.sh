@@ -1,75 +1,65 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-NAME=pyforge
+NAME=PyForge
+PACKAGE_NAME=pyforge
 VERSION=0.1.0
-ARCH=$(dpkg --print-architecture)
+ARCH="$(dpkg --print-architecture)"
 
-# system libs (Qt xcb plugin deps)
-sudo apt install -y python3-venv python3-dev binutils \
-  libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libdbus-1-3 \
-  libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
-  libxcb-shape0 libxcb-xinerama0
+if ! command -v dpkg-deb >/dev/null 2>&1; then
+  echo "This packaging script requires dpkg and dpkg-deb (Debian/Ubuntu)." >&2
+  exit 1
+fi
+
+sudo apt-get update
+sudo apt-get install -y python3-venv python3-dev build-essential binutils \
+  libgl1 libegl1 libgles2 libmtdev1 libx11-6 libxext6 libxrender1 \
+  libxrandr2 libxi6 libxcursor1 libxinerama1 libxkbcommon0
 
 python3 -m venv .venv
 . .venv/bin/activate
-pip install --upgrade pip
-pip install PySide6 pyinstaller      # plus your own requirements
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt pyinstaller
 
-rm -rf build dist
-
-pyinstaller --noconfirm --clean --windowed \
+rm -rf build dist pkg
+python -m PyInstaller --noconfirm --clean --windowed --onedir \
   --name "$NAME" \
-  --add-data "dark.qss:." \
-  --add-data "assets:assets" \
-  --exclude-module tkinter \
-  --exclude-module PySide6.QtWebEngineCore \
-  --exclude-module PySide6.QtWebEngineWidgets \
-  --exclude-module PySide6.QtWebEngineQuick \
-  --exclude-module PySide6.QtQml \
-  --exclude-module PySide6.QtQuick \
-  --exclude-module PySide6.QtQuickWidgets \
-  --exclude-module PySide6.QtMultimedia \
-  --exclude-module PySide6.QtMultimediaWidgets \
-  --exclude-module PySide6.Qt3DCore \
-  --exclude-module PySide6.Qt3DRender \
-  --exclude-module PySide6.QtCharts \
-  --exclude-module PySide6.QtDataVisualization \
-  --exclude-module PySide6.QtPdf \
-  --exclude-module PySide6.QtPdfWidgets \
-  main.py
+  --collect-all kivy \
+  --collect-all pygments \
+  --collect-all pyte \
+  --add-data "Assets:Assets" \
+  PyForge.py
 
-# ---- package as .deb ----
-PKG="pkg/${NAME}_${VERSION}_${ARCH}"
-rm -rf pkg
-mkdir -p "$PKG/DEBIAN" "$PKG/opt/$NAME" "$PKG/usr/bin" \
-         "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/256x256/apps"
+PKG="pkg/${PACKAGE_NAME}_${VERSION}_${ARCH}"
+mkdir -p "$PKG/DEBIAN" "$PKG/opt/$PACKAGE_NAME" "$PKG/usr/bin" \
+  "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/256x256/apps"
 
-cp -r "dist/$NAME/." "$PKG/opt/$NAME/"
-ln -s "/opt/$NAME/$NAME" "$PKG/usr/bin/$NAME"
-cp assets/icon.png "$PKG/usr/share/icons/hicolor/256x256/apps/$NAME.png"
+cp -r "dist/$NAME/." "$PKG/opt/$PACKAGE_NAME/"
+ln -s "/opt/$PACKAGE_NAME/$NAME" "$PKG/usr/bin/$PACKAGE_NAME"
+cp Assets/LOGOS/PyForge_logo.png \
+  "$PKG/usr/share/icons/hicolor/256x256/apps/$PACKAGE_NAME.png"
 
-cat > "$PKG/usr/share/applications/$NAME.desktop" << EOF
+cat > "$PKG/usr/share/applications/$PACKAGE_NAME.desktop" << EOF
 [Desktop Entry]
 Type=Application
 Name=PyForge
-Comment=Lightweight Python IDE
-Exec=/opt/$NAME/$NAME
-Icon=$NAME
+Comment=Cross-platform Python IDE
+Exec=/opt/$PACKAGE_NAME/$NAME
+Icon=$PACKAGE_NAME
 Categories=Development;IDE;
 Terminal=false
 EOF
 
 cat > "$PKG/DEBIAN/control" << EOF
-Package: $NAME
+Package: $PACKAGE_NAME
 Version: $VERSION
 Architecture: $ARCH
-Maintainer: Ahil <you@example.com>
-Depends: libegl1, libgl1, libxkbcommon-x11-0, libxcb-cursor0, libdbus-1-3
+Maintainer: PyForge contributors
+Depends: libgl1, libegl1, libgles2, libmtdev1, libx11-6, libxext6, libxrender1, libxrandr2, libxi6, libxcursor1, libxinerama1, libxkbcommon0
 Section: devel
 Priority: optional
-Description: PyForge - lightweight Python IDE
+Description: PyForge cross-platform Python IDE
 EOF
 
 dpkg-deb --build --root-owner-group "$PKG"
-echo "Built: pkg/${NAME}_${VERSION}_${ARCH}.deb"
+echo "Built: ${PKG}.deb"
