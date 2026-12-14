@@ -58,7 +58,9 @@ def discover_interpreters():
             seen.add(key)
             candidates.append(path)
 
-    add(sys.executable)
+    # In a PyInstaller build sys.executable is PyForge.exe, not Python.
+    if not getattr(sys, "frozen", False):
+        add(sys.executable)
     for command in ("python", "python3", "py"):
         add(shutil.which(command))
     launcher = shutil.which("py") if os.name == "nt" else None
@@ -114,6 +116,21 @@ def interpreter_for_project(project_root=None, manifest=None, override=None):
     return sys.executable
 
 
+def default_interpreter():
+    """Return a real Python interpreter, not a frozen PyForge executable."""
+    if ANDROID:
+        return sys.executable
+    available = discover_interpreters()
+    if available:
+        return available[0]["path"]
+    if not getattr(sys, "frozen", False):
+        return sys.executable
+    raise ProjectError(
+        "No external Python interpreter was found. Install Python or choose "
+        "an interpreter executable in the Python manager."
+    )
+
+
 def create_project(parent, name, interpreter=None, create_venv=False):
     """Create a project while preserving existing files in an existing folder."""
     name = safe_project_name(name)
@@ -125,7 +142,7 @@ def create_project(parent, name, interpreter=None, create_venv=False):
         raise ProjectError(f"A file already exists at {destination}")
 
     if not ANDROID:
-        chosen = interpreter or sys.executable
+        chosen = interpreter or default_interpreter()
         try:
             return build_project(
                 destination=destination,
