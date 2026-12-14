@@ -121,6 +121,12 @@ class TerminalCommandInput(TextInput):
         # separate command-line buffer.
         if self.app._terminal_key_down(self, keycode, text, modifiers):
             return True
+        # Desktop providers may deliver text with key-down; managed IMEs use
+        # keyboard_on_textinput below. Avoid dropping printable characters on
+        # platforms that do not send a separate text-input event.
+        blocked = {"ctrl", "alt", "meta"} & set(modifiers)
+        if text and not blocked and not getattr(Window, "managed_textinput", False):
+            self.app._terminal_text_input(text)
         return True
 
     def keyboard_on_textinput(self, window, text):
@@ -1237,9 +1243,8 @@ class PyForgeApp(App):
         if key in sequences:
             self._terminal_text_input(sequences[key])
             return True
-        # Printable Unicode is received in keyboard_on_textinput and sent to
-        # the terminal without entering a separate command buffer.
-        return True
+        # Printable Unicode is forwarded by the widget's key/text-input path.
+        return False
 
     def interrupt_terminal(self, *_):
         if self.active_terminal and self.active_terminal.get("session"):
