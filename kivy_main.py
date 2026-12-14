@@ -337,7 +337,7 @@ class PyForgeApp(App):
         self.terminal_output.font_size = "12sp"
         self.terminal_output.size_hint_y = 1
         self.terminal_input = TerminalCommandInput(
-            self, hint_text="Type a shell command and press Enter.",
+            self, hint_text="Click here and type. Keys are sent directly to the shell.",
             multiline=False, size_hint_y=None, height=dp(40),
             font_size="14sp", background_normal="", background_active="",
             background_color=_PANEL_ALT, foreground_color=_TEXT,
