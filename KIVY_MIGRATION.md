@@ -8,8 +8,8 @@ They are not part of the active dependency set or launch path.
 ## Migrated application workflows
 
 - Main IDE workspace and compact-screen layout.
-- Multi-file editor tabs, Python syntax highlighting, dirty-state markers,
-  save/save-as and file opening.
+- Multi-file editor tabs, Python syntax highlighting, a synchronized line-number
+  gutter, dirty-state markers, save/save-as and file opening.
 - Project explorer, nested folders, create file/folder and refresh.
 - Project creation using the shared project builder on desktop.
 - Portable `.forproj` and legacy `pyforge.json` project loading.
@@ -17,6 +17,7 @@ They are not part of the active dependency set or launch path.
   preferences, per-project virtualenv selection and requirements installation.
 - Python script execution with streamed stdout/stderr, stdin and stop.
 - Syntax diagnostics in a dedicated Problems panel.
+- Startup crash logging and a Kivy event-loop freeze watchdog.
 - Separate Run Console, Terminal and Problems panels.
 - Multiple persistent integrated terminal sessions.
 - Android app-private projects and embedded Python script execution.
