@@ -93,3 +93,28 @@ def test_project_manifest_interpreter_precedes_global_selection(tmp_path):
     )
 
     assert resolved == str(configured.resolve())
+
+
+
+def test_frozen_app_requires_a_real_external_interpreter(monkeypatch):
+    import Core.kivy_runtime as runtime
+
+    monkeypatch.setattr(runtime.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(runtime, "discover_interpreters", lambda: [])
+
+    with pytest.raises(ProjectError, match="No external Python interpreter"):
+        runtime.default_interpreter()
+
+
+def test_frozen_app_uses_discovered_python_not_pyforge_executable(monkeypatch, tmp_path):
+    import Core.kivy_runtime as runtime
+
+    python = tmp_path / ("python.exe" if os.name == "nt" else "python")
+    python.write_text("stub", encoding="utf-8")
+    monkeypatch.setattr(runtime.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(
+        runtime, "discover_interpreters",
+        lambda: [{"path": str(python), "version": "3.x", "label": "Python 3.x"}],
+    )
+
+    assert runtime.default_interpreter() == str(python)
