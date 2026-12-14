@@ -700,7 +700,9 @@ class PyForgeApp(App):
                     )
                     Clock.schedule_once(lambda _dt: done(result, None), 0)
                 except Exception as exc:
-                    Clock.schedule_once(lambda _dt: done(None, exc), 0)
+                    Clock.schedule_once(
+                        lambda _dt, error=exc: done(None, error), 0
+                    )
 
             def done(result, error):
                 self._creating_project = False
@@ -1358,7 +1360,9 @@ class PyForgeApp(App):
                     found = discover_interpreters()
                     Clock.schedule_once(lambda _dt: complete_scan(found, None), 0)
                 except Exception as exc:
-                    Clock.schedule_once(lambda _dt: complete_scan([], exc), 0)
+                    Clock.schedule_once(
+                        lambda _dt, error=exc: complete_scan([], error), 0
+                    )
 
             self._interpreter_scan_thread = threading.Thread(
                 target=worker, daemon=True, name="PyForge-Interpreter-Scan"
