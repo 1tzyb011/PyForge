@@ -155,7 +155,7 @@ class TerminalSession:
                 self.on_output(data.decode("utf-8", errors="replace"))
         except (OSError, ValueError):
             pass
-        code = self.process.poll() if self.process else None
+        code = self.process.wait() if self.process else None
         self.on_exit(code)
 
     def write(self, value):
