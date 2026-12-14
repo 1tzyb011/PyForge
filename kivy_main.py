@@ -674,11 +674,11 @@ class PyForgeApp(App):
         panel = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(7))
         name = _text_input(hint="Project name")
         location = _text_input(str(default_projects_dir(self.user_data_dir)))
-        interpreter_items = discover_interpreters()
-        choices = [f'{item["label"]}  |  {item["path"]}' for item in interpreter_items]
+        interpreter_items = []
+        choices = []
         interpreter = Spinner(
-            text=choices[0] if choices else "No desktop interpreter found",
-            values=choices, size_hint_y=None, height=dp(40),
+            text="Scanning installed interpreters…",
+            values=(), size_hint_y=None, height=dp(40),
             background_normal="", background_color=_PANEL_ALT, color=_TEXT,
         )
         venv_row = BoxLayout(size_hint_y=None, height=dp(34), spacing=dp(6))
@@ -709,7 +709,7 @@ class PyForgeApp(App):
             project_name = name.text.strip()
             try:
                 parent = Path(location.text).expanduser()
-                selected = None
+                selected = self.selected_interpreter
                 if interpreter_items and not self.is_android:
                     index = choices.index(interpreter.text) if interpreter.text in choices else 0
                     selected = interpreter_items[index]["path"]
@@ -759,6 +759,44 @@ class PyForgeApp(App):
 
         create.bind(on_release=submit)
         popup.open()
+
+        if not self.is_android:
+            interpreter.disabled = True
+
+            def scan_done(found, error):
+                interpreter.disabled = False
+                if error:
+                    interpreter.text = "Interpreter scan failed"
+                    self.set_status(f"Python scan failed: {error}", error=True)
+                    return
+                interpreter_items[:] = found
+                choices[:] = [
+                    f'{item["label"]}  |  {item["path"]}'
+                    for item in found
+                ]
+                interpreter.values = choices
+                preferred = self.selected_interpreter or sys.executable
+                selected_choice = next(
+                    (
+                        label for label, item in zip(choices, interpreter_items)
+                        if item["path"] == preferred
+                    ),
+                    choices[0] if choices else "No desktop interpreter found",
+                )
+                interpreter.text = selected_choice
+
+            def scan_worker():
+                try:
+                    found = discover_interpreters()
+                    Clock.schedule_once(lambda _dt, result=found: scan_done(result, None), 0)
+                except Exception as exc:
+                    Clock.schedule_once(
+                        lambda _dt, error=exc: scan_done([], error), 0
+                    )
+
+            threading.Thread(
+                target=scan_worker, daemon=True, name="PyForge-New-Project-Interpreter-Scan"
+            ).start()
 
     def new_file(self, *_):
         if not self.current_project:
