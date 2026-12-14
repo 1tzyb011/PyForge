@@ -16,6 +16,7 @@ from pathlib import Path
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.window import Window
+from kivy.core.clipboard import Clipboard
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
@@ -1109,18 +1110,52 @@ class PyForgeApp(App):
             "pageup": "\\x1b[5~", "pagedown": "\\x1b[6~",
             "insert": "\\x1b[2~", "tab": "\\t", "escape": "\\x1b",
         }
-        if "ctrl" in modifiers and key in {"c", "d", "z", "l", "a", "e", "u", "k", "w"}:
-            if key == "c":
-                self.interrupt_terminal()
-            else:
-                control = chr(ord(key.upper()) - 64)
-                self._terminal_text_input(control)
+        if "ctrl" in modifiers and "shift" in modifiers and key == "c":
+            selected = self.terminal_output.selection_text
+            if selected:
+                Clipboard.copy(selected)
+            return True
+        if "ctrl" in modifiers and "shift" in modifiers and key == "v":
+            pasted = Clipboard.paste()
+            if pasted:
+                self._terminal_text_input(pasted)
+            return True
+        if "ctrl" in modifiers and key == "c":
+            self.interrupt_terminal()
+            return True
+        if "ctrl" in modifiers and key == "v":
+            pasted = Clipboard.paste()
+            if pasted:
+                self._terminal_text_input(pasted)
+            return True
+        if "ctrl" in modifiers and key == "d":
+            self._terminal_text_input("\\x04")
+            return True
+        if "ctrl" in modifiers and key == "z":
+            self._terminal_text_input("\\x1a")
+            return True
+        if "ctrl" in modifiers and len(key) == 1 and "a" <= key <= "z":
+            self._terminal_text_input(chr(ord(key) - 96))
+            return True
+        if "shift" in modifiers and key == "tab":
+            self._terminal_text_input("\\x1b[Z")
+            return True
+        function_keys = {
+            "f1": "\\x1bOP", "f2": "\\x1bOQ",
+            "f3": "\\x1bOR", "f4": "\\x1bOS",
+            "f5": "\\x1b[15~", "f6": "\\x1b[17~",
+            "f7": "\\x1b[18~", "f8": "\\x1b[19~",
+            "f9": "\\x1b[20~", "f10": "\\x1b[21~",
+            "f11": "\\x1b[23~", "f12": "\\x1b[24~",
+        }
+        if key in function_keys:
+            self._terminal_text_input(function_keys[key])
             return True
         if key in sequences:
             self._terminal_text_input(sequences[key])
             return True
-        # Do not let TextInput consume printable text. Kivy sends that via
-        # keyboard_on_textinput, which forwards Unicode directly to the PTY.
+        # Printable Unicode is received in keyboard_on_textinput and sent to
+        # the terminal without entering a separate command buffer.
         return True
 
     def interrupt_terminal(self, *_):
