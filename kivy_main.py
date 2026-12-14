@@ -114,9 +114,16 @@ class TerminalCommandInput(TextInput):
         super().__init__(**kwargs)
 
     def keyboard_on_key_down(self, window, keycode, text, modifiers):
+        # Printable text arrives through keyboard_on_textinput. This handler
+        # only forwards terminal control keys, never editing them into a
+        # separate command-line buffer.
         if self.app._terminal_key_down(self, keycode, text, modifiers):
             return True
-        return super().keyboard_on_key_down(window, keycode, text, modifiers)
+        return True
+
+    def keyboard_on_textinput(self, window, text):
+        self.app._terminal_text_input(text)
+        return True
 
 
 class ProjectTreeNode(TreeViewLabel):
@@ -337,7 +344,6 @@ class PyForgeApp(App):
             hint_text_color=_MUTED, cursor_color=(0.45, 0.7, 1, 1),
             padding=(dp(10), dp(9)),
         )
-        self.terminal_input.bind(on_text_validate=self._send_terminal_input)
         terminal_box = BoxLayout(orientation="vertical", spacing=dp(3))
         terminal_tabs_scroll = ScrollView(
             size_hint_y=None, height=dp(28), do_scroll_y=False,
@@ -990,8 +996,6 @@ class PyForgeApp(App):
             "stream": None,
             "name": f"Terminal {len(self.terminal_sessions) + 1}",
             "cwd": str(cwd),
-            "history": [],
-            "history_index": 0,
             "closed": False,
         }
         try:
@@ -1013,6 +1017,7 @@ class PyForgeApp(App):
             self.show_bottom_panel("terminal")
             self.terminal_output.text = ""
             self.set_status(f"Terminal started in {cwd}")
+            Clock.schedule_once(lambda _dt: setattr(self.terminal_input, "focus", True), 0)
         except (OSError, TerminalUnavailable) as exc:
             self.show_message("Terminal could not start", str(exc))
 
@@ -1085,41 +1090,38 @@ class PyForgeApp(App):
             self.active_terminal = self.terminal_sessions[-1] if self.terminal_sessions else None
         self._render_terminal_tabs()
 
-    def _send_terminal_input(self, *_):
-        value = self.terminal_input.text
-        self.terminal_input.text = ""
+    def _terminal_text_input(self, value):
         if not self.active_terminal or not self.active_terminal.get("session"):
             return
-        item = self.active_terminal
-        if value.strip():
-            item["history"].append(value)
-            item["history_index"] = len(item["history"])
         try:
-            item["session"].write(value + "\n")
+            self.active_terminal["session"].write(value)
         except Exception as exc:
             self.set_status(f"Terminal input failed: {exc}", error=True)
 
     def _terminal_key_down(self, widget, keycode, text, modifiers):
-        key = keycode[1] if isinstance(keycode, (tuple, list)) else str(keycode)
-        item = self.active_terminal
-        history = item["history"] if item else []
-        if key == "up" and history:
-            item["history_index"] = max(0, item["history_index"] - 1)
-            widget.text = history[item["history_index"]]
-            widget.cursor = (len(widget.text), 0)
+        key = keycode[1].lower() if isinstance(keycode, (tuple, list)) else str(keycode).lower()
+        sequences = {
+            "enter": "\\r", "numpadenter": "\\r",
+            "backspace": "\\x7f", "delete": "\\x1b[3~",
+            "left": "\\x1b[D", "right": "\\x1b[C",
+            "up": "\\x1b[A", "down": "\\x1b[B",
+            "home": "\\x1b[H", "end": "\\x1b[F",
+            "pageup": "\\x1b[5~", "pagedown": "\\x1b[6~",
+            "insert": "\\x1b[2~", "tab": "\\t", "escape": "\\x1b",
+        }
+        if "ctrl" in modifiers and key in {"c", "d", "z", "l", "a", "e", "u", "k", "w"}:
+            if key == "c":
+                self.interrupt_terminal()
+            else:
+                control = chr(ord(key.upper()) - 64)
+                self._terminal_text_input(control)
             return True
-        if key == "down" and history:
-            item["history_index"] = min(len(history), item["history_index"] + 1)
-            widget.text = history[item["history_index"]] if item["history_index"] < len(history) else ""
-            widget.cursor = (len(widget.text), 0)
+        if key in sequences:
+            self._terminal_text_input(sequences[key])
             return True
-        if key.lower() == "c" and "ctrl" in modifiers:
-            self.interrupt_terminal()
-            return True
-        if key.lower() == "l" and "ctrl" in modifiers:
-            self.clear_panel()
-            return True
-        return False
+        # Do not let TextInput consume printable text. Kivy sends that via
+        # keyboard_on_textinput, which forwards Unicode directly to the PTY.
+        return True
 
     def interrupt_terminal(self, *_):
         if self.active_terminal and self.active_terminal.get("session"):
