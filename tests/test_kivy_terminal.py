@@ -47,8 +47,7 @@ def test_python_process_streams_output_and_accepts_stdin(tmp_path):
     assert "GOT:PyForge" in combined
 
 
-@pytest.mark.skipif(os.name == "nt", reason="The Windows pipe backend is not a ConPTY terminal.")
-def test_posix_terminal_keeps_a_persistent_pty_shell(tmp_path):
+def test_terminal_keeps_a_persistent_pty_shell(tmp_path):
     output = []
     marker_seen = threading.Event()
 
@@ -59,7 +58,10 @@ def test_posix_terminal_keeps_a_persistent_pty_shell(tmp_path):
 
     session = TerminalSession(tmp_path, on_output).start()
     try:
-        session.write("printf 'PYFORGE_PTY_OK\\n'\n")
+        if os.name == "nt":
+            session.write("echo PYFORGE_PTY_OK\n")
+        else:
+            session.write("printf 'PYFORGE_PTY_OK\\n'\n")
         assert marker_seen.wait(8), "PTY shell did not return command output"
     finally:
         session.close()
