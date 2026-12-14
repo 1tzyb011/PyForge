@@ -95,10 +95,6 @@ def interpreter_for_project(project_root=None, manifest=None, override=None):
     """Resolve a project virtualenv before its configured/global interpreter."""
     if ANDROID:
         return sys.executable
-    if override:
-        path = Path(override).expanduser()
-        if path.is_file():
-            return str(path.resolve())
     if project_root:
         root = Path(project_root)
         candidates = (
@@ -111,6 +107,10 @@ def interpreter_for_project(project_root=None, manifest=None, override=None):
     configured = (manifest or {}).get("interpreter", "")
     if configured and Path(configured).is_file():
         return str(Path(configured).resolve())
+    if override:
+        path = Path(override).expanduser()
+        if path.is_file():
+            return str(path.resolve())
     return sys.executable
 
 
