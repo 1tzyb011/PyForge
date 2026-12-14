@@ -579,8 +579,8 @@ class PyForgeApp(App):
         }
 
         def refresh_line_numbers(*_):
-            line_count = max(1, editor.text.count("\\n") + 1)
-            line_numbers.text = "\\n".join(str(number) for number in range(1, line_count + 1))
+            line_count = max(1, editor.text.count("\n") + 1)
+            line_numbers.text = "\n".join(str(number) for number in range(1, line_count + 1))
             line_numbers.width = dp(22 + len(str(line_count)) * 11)
             line_numbers.scroll_y = editor.scroll_y
 
