@@ -160,6 +160,12 @@ class PyForgeApp(App):
 
     def build(self):
         Window.clearcolor = _BG
+        try:
+            default_projects_dir(self.user_data_dir).mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            # Keep the application launchable; the user can select another path.
+            import logging
+            logging.warning("Could not prepare default projects folder: %s", exc)
         if not ANDROID:
             Window.minimum_width = dp(620)
             Window.minimum_height = dp(420)
@@ -910,13 +916,16 @@ class PyForgeApp(App):
                 self._append_console(f"{exc}\n", True)
             return
 
+        project_root = self.current_project
+        if project_root is not None and not (path == project_root or project_root in path.parents):
+            project_root = None
         interpreter = interpreter_for_project(
-            self.current_project, self.project_metadata,
+            project_root, self.project_metadata if project_root else None,
         )
         try:
             self.run_session = PythonProcess(
                 interpreter, path,
-                self.current_project or path.parent,
+                project_root or path.parent,
                 lambda value, is_error=False: Clock.schedule_once(
                     lambda _dt: self._append_console(value, is_error), 0
                 ),
@@ -1188,6 +1197,12 @@ class PyForgeApp(App):
             item = self.active_terminal
             if item["screen"] is not None:
                 item["screen"].reset()
+                history = getattr(item["screen"], "history", None)
+                if history is not None:
+                    for name in ("top", "bottom"):
+                        collection = getattr(history, name, None)
+                        if hasattr(collection, "clear"):
+                            collection.clear()
             item["display"] = ""
             self.terminal_output.text = ""
         elif self._panel_name == "problems":
