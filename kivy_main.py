@@ -43,6 +43,7 @@ from Core.kivy_runtime import (
     open_project_root,
     parse_python,
 )
+from Core.project_format import write_project_manifest
 from Core.kivy_terminal import (
     AndroidScriptRunner,
     PythonProcess,
@@ -149,6 +150,8 @@ class PyForgeApp(App):
         self.current_project = None
         self.project_manifest = None
         self.project_metadata = {}
+        self.selected_interpreter = None
+        self._interpreter_scan_thread = None
         self.open_tabs = []
         self.active_tab = None
         self.run_session = None
@@ -253,6 +256,7 @@ class PyForgeApp(App):
             ("Stop", self.stop_run, 62),
             ("Terminal +", self.new_terminal, 96),
             ("Install deps", self.install_requirements, 95),
+            ("Python", self.manage_interpreters, 72),
             ("Explorer", self.toggle_sidebar, 76),
         ]
         for title, callback, width in actions:
@@ -927,7 +931,9 @@ class PyForgeApp(App):
         if project_root is not None and not (path == project_root or project_root in path.parents):
             project_root = None
         interpreter = interpreter_for_project(
-            project_root, self.project_metadata if project_root else None,
+            project_root,
+            self.project_metadata if project_root else None,
+            override=None if project_root else self.selected_interpreter,
         )
         try:
             self.run_session = PythonProcess(
@@ -1265,6 +1271,135 @@ class PyForgeApp(App):
             req = subprocess_quote(str(requirements))
             command = f"{quoted} -m pip install -r {req}"
             self.active_terminal["session"].write(command + "\n")
+
+    def manage_interpreters(self, *_):
+        if self.is_android:
+            self.show_message(
+                "Python runtime",
+                "Android uses the Python interpreter bundled with PyForge. "
+                "Desktop interpreter management is not available in the APK.",
+            )
+            return
+
+        panel = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(8))
+        panel.add_widget(_label("Installed Python interpreters", 13, _TEXT, True))
+        interpreter_picker = Spinner(
+            text="Scanning interpreters…",
+            values=(),
+            size_hint_y=None,
+            height=dp(42),
+            background_normal="",
+            background_color=_PANEL_ALT,
+            color=_TEXT,
+        )
+        path_label = _label("Interpreter path will appear here.", 11, _MUTED, height=dp(44))
+        path_label.size_hint_y = None
+        path_label.text_size = (Window.width * 0.72, None)
+        status = _label("Detecting Python installations…", 11, _MUTED)
+        panel.add_widget(interpreter_picker)
+        panel.add_widget(path_label)
+        panel.add_widget(status)
+
+        controls = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(6))
+        refresh = _button("Refresh", None, 90)
+        use = _button("Use interpreter", None, 135, _ACCENT)
+        cancel = _button("Close", None, 85)
+        controls.add_widget(WidgetSpacer())
+        controls.add_widget(refresh)
+        controls.add_widget(cancel)
+        controls.add_widget(use)
+        panel.add_widget(controls)
+        popup = self._popup("Python Interpreter", panel, (0.9, 0.58))
+        items = []
+        labels = []
+
+        def update_path(*_):
+            try:
+                index = labels.index(interpreter_picker.text)
+            except ValueError:
+                path_label.text = "Select an installed interpreter."
+                return
+            path_label.text = items[index]["path"]
+
+        interpreter_picker.bind(text=update_path)
+
+        def complete_scan(found, error):
+            refresh.disabled = False
+            if error:
+                status.text = f"Could not scan interpreters: {error}"
+                status.color = _RED
+                return
+            items[:] = found
+            labels[:] = [
+                f'{item["label"]}  |  {item["path"]}'
+                for item in found
+            ]
+            interpreter_picker.values = labels
+            preferred = (
+                self.project_metadata.get("interpreter")
+                if self.current_project else self.selected_interpreter
+            ) or sys.executable
+            selected = next(
+                (label for label, item in zip(labels, items) if item["path"] == preferred),
+                labels[0] if labels else "",
+            )
+            interpreter_picker.text = selected or "No Python interpreter found"
+            status.text = f"Found {len(found)} interpreter(s)."
+            status.color = _MUTED
+            update_path()
+
+        def scan(*_):
+            refresh.disabled = True
+            status.text = "Scanning installed Python interpreters…"
+            status.color = _MUTED
+
+            def worker():
+                try:
+                    found = discover_interpreters()
+                    Clock.schedule_once(lambda _dt: complete_scan(found, None), 0)
+                except Exception as exc:
+                    Clock.schedule_once(lambda _dt: complete_scan([], exc), 0)
+
+            self._interpreter_scan_thread = threading.Thread(
+                target=worker, daemon=True, name="PyForge-Interpreter-Scan"
+            )
+            self._interpreter_scan_thread.start()
+
+        def choose(*_):
+            try:
+                index = labels.index(interpreter_picker.text)
+                chosen = items[index]
+            except (ValueError, IndexError):
+                self.show_message("No interpreter selected", "Choose an available Python interpreter first.")
+                return
+            if self.current_project:
+                metadata = dict(self.project_metadata)
+                metadata["interpreter"] = chosen["path"]
+                metadata.setdefault("environment", {
+                    "enabled": False, "path": None, "status": "disabled",
+                })
+                manifest = self.project_manifest or (
+                    self.current_project / f"{self.current_project.name}.forproj"
+                )
+                try:
+                    write_project_manifest(manifest, metadata, overwrite=manifest.exists())
+                except OSError as exc:
+                    self.show_message("Could not save interpreter", str(exc))
+                    return
+                self.project_metadata = metadata
+                self.project_manifest = manifest
+                status_message = f"Project interpreter set to Python {chosen['version']}"
+            else:
+                self.selected_interpreter = chosen["path"]
+                status_message = f"Default interpreter set to Python {chosen['version']}"
+            popup.dismiss()
+            self.set_status(status_message)
+
+        refresh.bind(on_release=scan)
+        use.bind(on_release=choose)
+        cancel.bind(on_release=lambda *_: popup.dismiss())
+        popup.open()
+        scan()
 
     # ------------------------------------------------------------------
     # Dialog and status helpers
