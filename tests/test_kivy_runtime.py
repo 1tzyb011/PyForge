@@ -59,8 +59,10 @@ def test_project_virtual_environment_takes_priority(tmp_path):
     from Core.kivy_runtime import interpreter_for_project
 
     root = tmp_path / "Project"
-    venv_python = root / ".venv" / (
-        "Scripts" / "python.exe" if os.name == "nt" else "bin" / "python"
+    venv_python = (
+        root / ".venv" / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else root / ".venv" / "bin" / "python"
     )
     venv_python.parent.mkdir(parents=True)
     venv_python.write_text("stub", encoding="utf-8")
