@@ -24,10 +24,9 @@ class TerminalUnavailable(RuntimeError):
 class TerminalSession:
     """One persistent interactive shell session.
 
-    POSIX platforms use a PTY, so prompts, readline and terminal control
-    sequences work. Windows uses a persistent cmd/PowerShell process over
-    pipes; full-screen TUI applications require a Windows ConPTY backend and
-    are therefore not advertised as supported by this fallback.
+    POSIX platforms use a PTY. Windows uses pywinpty and the native ConPTY
+    backend when available, with a redirected-shell fallback for constrained
+    installations.
     """
 
     def __init__(self, cwd, on_output, on_exit=None, rows=32, columns=110):
@@ -42,6 +41,8 @@ class TerminalSession:
         self._closed = False
         self._lock = threading.RLock()
         self._windows_pipe = False
+        self._windows_pty = False
+        self._winpty = None
 
     @staticmethod
     def available():
@@ -119,11 +120,35 @@ class TerminalSession:
         candidates.append(os.environ.get("COMSPEC", "cmd.exe"))
         command = candidates[0]
         name = Path(command).name.lower()
-        args = [command, "-NoLogo"] if "powershell" in name or name == "pwsh" else [command, "/Q"]
+        args = [command, "-NoLogo"] if "powershell" in name or name == "pwsh" else [command]
+
+        env = os.environ.copy()
+        env.update({"TERM": "xterm-256color", "COLUMNS": str(self.columns),
+                    "LINES": str(self.rows), "PYTHONUNBUFFERED": "1"})
+        try:
+            from winpty import PtyProcess
+            self._winpty = PtyProcess.spawn(
+                args, cwd=self.cwd, env=env,
+                dimensions=(self.rows, self.columns),
+            )
+            self._windows_pty = True
+            self._reader = threading.Thread(
+                target=self._read_windows_pty,
+                name="PyForge-ConPTY",
+                daemon=True,
+            )
+            self._reader.start()
+            return
+        except ImportError:
+            # A basic persistent shell remains available if pywinpty is
+            # deliberately omitted from a custom installation.
+            self._winpty = None
+
         creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         self.process = subprocess.Popen(
-            args, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, bufsize=0, creationflags=creationflags,
+            args, cwd=self.cwd, env=env, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            bufsize=0, creationflags=creationflags,
         )
         self._windows_pipe = True
         self._reader = threading.Thread(
@@ -146,6 +171,25 @@ class TerminalSession:
         code = self.process.wait() if self.process else None
         self.on_exit(code)
 
+    def _read_windows_pty(self):
+        process = self._winpty
+        if process is None:
+            return
+        try:
+            while not self._closed:
+                try:
+                    data = process.read(4096)
+                except EOFError:
+                    break
+                if not data:
+                    if not process.isalive():
+                        break
+                    continue
+                self.on_output(data)
+        except (OSError, ValueError):
+            pass
+        self.on_exit(process.exitstatus)
+
     def _read_windows(self):
         try:
             while not self._closed and self.process and self.process.stdout:
@@ -159,6 +203,12 @@ class TerminalSession:
         self.on_exit(code)
 
     def write(self, value):
+        if self._windows_pty:
+            if not self._winpty or not self._winpty.isalive():
+                raise TerminalUnavailable("This terminal session has exited.")
+            with self._lock:
+                self._winpty.write(str(value))
+            return
         if not self.process or self.process.poll() is not None:
             raise TerminalUnavailable("This terminal session has exited.")
         payload = value.encode("utf-8", errors="replace")
@@ -173,6 +223,12 @@ class TerminalSession:
 
     def resize(self, rows, columns):
         self.rows, self.columns = max(8, int(rows)), max(30, int(columns))
+        if self._windows_pty and self._winpty:
+            try:
+                self._winpty.setwinsize(self.rows, self.columns)
+            except Exception:
+                pass
+            return
         if self.master_fd is None or os.name == "nt":
             return
         import fcntl
@@ -187,6 +243,13 @@ class TerminalSession:
                 pass
 
     def interrupt(self):
+        if self._windows_pty and self._winpty:
+            try:
+                if self._winpty.isalive():
+                    self._winpty.sendintr()
+            except (OSError, EOFError):
+                pass
+            return
         if not self.process or self.process.poll() is not None:
             return
         try:
@@ -201,6 +264,13 @@ class TerminalSession:
 
     def close(self):
         self._closed = True
+        if self._windows_pty and self._winpty:
+            try:
+                self._winpty.close(force=True)
+            except Exception:
+                pass
+            self._winpty = None
+            return
         process = self.process
         if process and process.poll() is None:
             try:
