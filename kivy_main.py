@@ -546,15 +546,49 @@ class PyForgeApp(App):
             selection_color=(0.2, 0.36, 0.52, 0.8),
             padding=(dp(12), dp(10)),
         )
+        editor_container = BoxLayout(orientation="horizontal", spacing=dp(1))
+        editor_container.size_hint = (1, 1)
+        line_numbers = TextInput(
+            text="1",
+            readonly=True,
+            multiline=True,
+            size_hint=(None, 1),
+            width=dp(34),
+            font_name="RobotoMono",
+            font_size="14sp",
+            halign="right",
+            background_normal="",
+            background_active="",
+            background_color=(0.06, 0.07, 0.09, 1),
+            foreground_color=_MUTED,
+            cursor_color=(0, 0, 0, 0),
+            selection_color=(0, 0, 0, 0),
+            padding=(dp(5), dp(10)),
+        )
+        editor_container.add_widget(line_numbers)
+        editor_container.add_widget(editor)
+
         record = {
             "path": Path(path).resolve() if path else None,
             "editor": editor,
+            "view": editor_container,
+            "line_numbers": line_numbers,
             "dirty": False,
             "loading": True,
             "tab_button": None,
         }
+
+        def refresh_line_numbers(*_):
+            line_count = max(1, editor.text.count("\\n") + 1)
+            line_numbers.text = "\\n".join(str(number) for number in range(1, line_count + 1))
+            line_numbers.width = dp(22 + len(str(line_count)) * 11)
+            line_numbers.scroll_y = editor.scroll_y
+
+        editor.bind(text=refresh_line_numbers)
+        editor.bind(scroll_y=lambda _widget, value: setattr(line_numbers, "scroll_y", value))
         editor.bind(text=lambda _widget, _value, item=record: self._on_editor_changed(item))
         editor.bind(cursor=lambda _widget, _value, item=record: self._update_cursor(item))
+        refresh_line_numbers()
         record["loading"] = False
         self.open_tabs.append(record)
         self._render_tabs()
@@ -565,7 +599,7 @@ class PyForgeApp(App):
             return
         self.active_tab = record
         self.editor_host.clear_widgets()
-        self.editor_host.add_widget(record["editor"])
+        self.editor_host.add_widget(record["view"])
         self._render_tabs()
         self._update_cursor(record)
 
@@ -619,7 +653,10 @@ class PyForgeApp(App):
         if record in self.open_tabs:
             self.open_tabs.remove(record)
         was_active = self.active_tab is record
-        record["editor"].parent.remove_widget(record["editor"]) if record["editor"].parent else None
+        if record.get("view") and record["view"].parent:
+            record["view"].parent.remove_widget(record["view"])
+        elif record["editor"].parent:
+            record["editor"].parent.remove_widget(record["editor"])
         if was_active:
             self.active_tab = None
             if self.open_tabs:
