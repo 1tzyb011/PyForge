@@ -60,15 +60,12 @@ Android. Python scripts run on a worker thread through the embedded runtime.
 ## Terminal behavior
 
 On Linux and other POSIX desktops, each terminal tab owns a persistent shell
-attached to a pseudo-terminal. This supports interactive prompts, shell
-history and normal terminal output. The terminal panel supports multiple
-sessions, command history, Ctrl+C interruption and a project-root working
-directory.
-
-The current Windows implementation uses a persistent redirected shell
-process. It supports normal command-line workflows, but it is **not a
-ConPTY-based terminal emulator**; full-screen terminal applications such as
-interactive TUI editors are not guaranteed.
+attached to a pseudo-terminal. On Windows, PyForge uses pywinpty with the
+native ConPTY interface when available. Both backends support interactive
+shell sessions, terminal resizing, streamed output, command history and
+Ctrl+C. Multiple terminal tabs keep independent shells and working directories.
+A redirected-shell fallback exists for custom Windows installations that
+omit pywinpty, but that fallback does not support full-screen terminal apps.
 
 ## Known limitations
 
@@ -77,7 +74,7 @@ interactive TUI editors are not guaranteed.
   and cannot be hard-killed like a separate OS process.
 - Android shared-storage import/export and runtime package installation are
   not implemented yet.
-- Windows terminal full-screen TUI support needs a ConPTY backend.
+- Windows ConPTY support depends on the Windows version and the pywinpty runtime.
 - Debugger, Git UI, breakpoints, refactoring, code completion and full language
   server support are not implemented.
 - External-display behavior, Android APK builds and Windows/Linux release
