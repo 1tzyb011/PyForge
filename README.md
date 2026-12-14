@@ -10,7 +10,7 @@ to compact screens and larger desktop or external displays.
 
 ## Current workspace
 
-- Multi-file editor tabs with Python syntax highlighting.
+- Multi-file editor tabs with Python syntax highlighting and a synchronized line-number gutter.
 - Project explorer with nested folders, file creation and refresh.
 - Create/open/save projects and scripts, using the portable `.forproj`
   manifest format. Existing `pyforge.json` projects are also recognised.
