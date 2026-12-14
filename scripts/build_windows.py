@@ -1,8 +1,6 @@
 """Build the Windows Kivy bundle with Kivy's runtime DLL providers."""
 
 from pathlib import Path
-import sys
-
 from PyInstaller.__main__ import run
 from kivy_deps import angle, glew, sdl2
 
@@ -35,7 +33,7 @@ def main():
     for dependency in (sdl2, glew, angle):
         for directory in dependency.dep_bins:
             for binary in Path(directory).rglob("*"):
-                if binary.is_file() and binary.suffix.lower() in {".dll", ".pyd"}:
+                if binary.is_file() and binary.suffix.lower() == ".dll":
                     resolved = str(binary.resolve())
                     if resolved not in seen:
                         seen.add(resolved)
