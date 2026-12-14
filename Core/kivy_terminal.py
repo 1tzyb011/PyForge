@@ -143,7 +143,7 @@ class TerminalSession:
                 if exc.errno not in (errno.EIO, errno.EBADF):
                     self.on_output(f"\n[terminal read error: {exc}]\n")
                 break
-        code = self.process.poll() if self.process else None
+        code = self.process.wait() if self.process else None
         self.on_exit(code)
 
     def _read_windows(self):
@@ -279,6 +279,8 @@ class PythonProcess:
 
     def _wait(self):
         code = self.process.wait() if self.process else -1
+        for thread in self._threads:
+            thread.join(timeout=2)
         self.on_exit(code)
 
     def send_input(self, value):
@@ -341,9 +343,15 @@ class AndroidScriptRunner:
     def _run(self):
         output = self.on_output
         old_cwd = os.getcwd()
+        old_argv = sys.argv[:]
+        script_parent = str(self.script.parent)
+        inserted_path = script_parent not in sys.path
         try:
             source = self.script.read_text(encoding="utf-8")
-            os.chdir(str(self.script.parent))
+            if inserted_path:
+                sys.path.insert(0, script_parent)
+            sys.argv = [str(self.script)]
+            os.chdir(script_parent)
 
             def print_to_console(*values, sep=" ", end="\n", **_kwargs):
                 output(sep.join(str(value) for value in values) + end, False)
@@ -382,4 +390,10 @@ class AndroidScriptRunner:
         finally:
             sys.settrace(None)
             os.chdir(old_cwd)
+            sys.argv = old_argv
+            if inserted_path:
+                try:
+                    sys.path.remove(script_parent)
+                except ValueError:
+                    pass
             self.on_exit(code)
