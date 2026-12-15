@@ -22,7 +22,8 @@ def test_git_stage_commit_history_and_branch_workflow(tmp_path):
 
     init_repository(root)
     snapshot = repository_status(root)
-    assert snapshot["branch"]
+    original_branch = snapshot["branch"]
+    assert original_branch
     assert snapshot["untracked"] == ["main.py"]
 
     stage_all(root)
@@ -53,8 +54,8 @@ def test_git_stage_commit_history_and_branch_workflow(tmp_path):
     assert created == "feature/ui"
     assert repository_status(root)["branch"] == "feature/ui"
 
-    switch_branch(root, "master")
-    assert repository_status(root)["branch"] == "master"
+    switch_branch(root, original_branch)
+    assert repository_status(root)["branch"] == original_branch
 
 
 def test_git_commit_requires_staged_changes(tmp_path):
