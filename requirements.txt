@@ -1,1 +1,6 @@
-PySide6
+# Shared Kivy frontend for Windows, Linux and Android.
+Kivy>=2.3,<3
+Pygments>=2.17
+pyte>=0.8.2
+pywinpty>=2.0; sys_platform == "win32"
+dulwich>=0.25,<0.26

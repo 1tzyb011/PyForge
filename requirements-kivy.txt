@@ -1,0 +1,2 @@
+# Same dependency set used by the cross-platform PyForge frontend.
+-r requirements.txt

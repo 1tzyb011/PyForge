@@ -4,7 +4,14 @@ on:
   push:
     branches:
       - master
+  pull_request:
+    branches:
+      - master
   workflow_dispatch:
+
+concurrency:
+  group: pyforge-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -27,30 +34,17 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m pip install pyinstaller
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Check Python syntax
+        shell: pwsh
+        run: |
+          python -m compileall -q PyForge.py kivy_main.py Core scripts tests
 
       - name: Package PyForge
         shell: pwsh
         run: |
-          $pyinstallerArgs = @(
-            "--noconfirm",
-            "--clean",
-            "--windowed",
-            "--name", "PyForge",
-            "--onedir",
-            "--collect-all", "PySide6",
-            "--collect-all", "shiboken6",
-            "--add-data", "dark.qss;.",
-            "--add-data", "Assets;Assets"
-          )
-
-          Get-ChildItem -Path . -Filter "*.ui" -File | ForEach-Object {
-            $pyinstallerArgs += @("--add-data", "$($_.FullName);.")
-          }
-
-          $pyinstallerArgs += "PyForge.py"
-          python -m PyInstaller @pyinstallerArgs
+          python scripts/build_windows.py
 
       - name: Create ZIP bundle
         shell: pwsh

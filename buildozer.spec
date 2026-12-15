@@ -1,0 +1,20 @@
+[app]
+title = PyForge
+package.name = pyforge
+package.domain = org.pyforge
+source.dir = .
+source.include_exts = py,kv,png,jpg,jpeg,atlas,txt,md,forproj,svg
+source.exclude_dirs = .git,.github,tests,build,dist,.venv,venv,__pycache__
+source.exclude_patterns = *.ui,*.qss,*.log,*.spec
+version = 0.1.0
+requirements = python3,kivy,pygments,pyte,dulwich,pyjnius
+orientation = all
+fullscreen = 0
+android.api = 35
+android.minapi = 23
+android.archs = arm64-v8a,armeabi-v7a
+android.allow_backup = True
+android.private_storage = True
+android.permissions = INTERNET
+android.accept_sdk_license = True
+p4a.bootstrap = sdl2
