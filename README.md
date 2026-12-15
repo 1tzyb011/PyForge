@@ -86,3 +86,17 @@ omit pywinpty, but that fallback does not support full-screen terminal apps.
 
 Bug reports, testing and focused pull requests are welcome. Please include
 your operating system, Python version and the steps needed to reproduce a bug.
+
+
+## Git and Python releases
+
+The Kivy UI includes local Git status, staging, commits, branches and history,
+plus configured remote pull/push through Dulwich. The Python release catalog
+shows official published CPython releases and opens their python.org pages.
+The catalog does not install Python itself.
+
+## Android testing
+
+Android debug APKs are built by GitHub Actions. You can download and install
+the artifact directly from your phone. Follow
+[docs/ANDROID_TESTING.md](docs/ANDROID_TESTING.md).
