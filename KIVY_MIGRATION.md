@@ -69,3 +69,18 @@ buildozer android debug
 The migration is substantially broader than the earlier UI prototype, but it
 is still alpha software and must not be described as fully tested or feature
 complete until those items are addressed.
+
+
+## Git and Python release catalog
+
+The Kivy frontend includes Git operations through Dulwich, without requiring a
+system Git executable. It supports repository initialization, status, staging,
+unstaging, commits, branches, history and configured remote pull/push. Remote
+credentials are entered for each operation and are not persisted by PyForge.
+
+The Python release catalog reads published CPython release metadata from the
+official PEPs API and opens corresponding python.org release pages. It does not
+install or switch interpreter versions. Android continues to use the Python
+runtime bundled inside the APK.
+
+Phone-only Android testing instructions are in docs/ANDROID_TESTING.md.
