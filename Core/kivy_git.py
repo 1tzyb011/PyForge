@@ -25,7 +25,7 @@ def _repository_root(path) -> Path:
     if candidate.is_file():
         candidate = candidate.parent
     for parent in (candidate, *candidate.parents):
-        if (parent / ".git").is_dir():
+        if (parent / ".git").exists():
             return parent
     raise GitIntegrationError("No Git repository was found. Initialize one in this project first.")
 
@@ -61,7 +61,7 @@ def repository_status(path) -> dict:
     snapshot = porcelain.status(str(root))
     try:
         branch = porcelain.active_branch(str(root))
-    except (KeyError, ValueError):
+    except (KeyError, ValueError, IndexError):
         branch = None
     return {
         "root": str(root),
@@ -83,7 +83,7 @@ def init_repository(path) -> str:
 
 def stage_all(path) -> dict:
     root = _repository_root(path)
-    _porcelain().add(str(root), paths=["."])
+    _porcelain().add(str(root))
     return repository_status(root)
 
 
