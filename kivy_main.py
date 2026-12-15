@@ -45,6 +45,23 @@ from Core.kivy_runtime import (
     parse_python,
 )
 from Core.project_format import write_project_manifest
+from Core.kivy_git import (
+    GitIntegrationError,
+    add_remote,
+    commit_changes,
+    create_branch,
+    init_repository,
+    list_branches,
+    list_remotes,
+    pull_remote,
+    push_remote,
+    recent_history,
+    repository_status,
+    stage_all,
+    switch_branch,
+    unstage_all,
+)
+from Core.python_releases import fetch_python_releases, python_release_url
 from Core.kivy_terminal import (
     AndroidScriptRunner,
     PythonProcess,
@@ -172,6 +189,8 @@ class PyForgeApp(App):
         self._creating_project = False
         self._status_event = None
         self._project_build_thread = None
+        self._git_thread = None
+        self._python_catalog_thread = None
 
     @property
     def is_android(self):
@@ -269,6 +288,7 @@ class PyForgeApp(App):
             ("Stop", self.stop_run, 62),
             ("Terminal +", self.new_terminal, 96),
             ("Install deps", self.install_requirements, 95),
+            ("Git", self.manage_git, 55),
             ("Python", self.manage_interpreters, 72),
             ("Explorer", self.toggle_sidebar, 76),
         ]
@@ -1361,13 +1381,394 @@ class PyForgeApp(App):
             command = f"{quoted} -m pip install -r {req}"
             self.active_terminal["session"].write(command + "\n")
 
+    def _open_external_url(self, url):
+        if self.is_android:
+            try:
+                from jnius import autoclass
+                Intent = autoclass("android.content.Intent")
+                Uri = autoclass("android.net.Uri")
+                Activity = autoclass("org.kivy.android.PythonActivity")
+                intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                Activity.mActivity.startActivity(intent)
+            except Exception as exc:
+                self.show_message("Could not open browser", str(exc))
+            return
+        import webbrowser
+        webbrowser.open(url)
+
+    def show_python_release_catalog(self, *_):
+        panel = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(7))
+        panel.add_widget(_label(
+            f"Bundled app runtime: Python {sys.version.split()[0]}",
+            12, _TEXT, True, height=dp(30),
+        ))
+        if self.is_android:
+            note_text = (
+                "Android keeps using the Python runtime bundled in this APK. "
+                "This catalog browses official releases but cannot replace that runtime."
+            )
+        else:
+            note_text = (
+                "Browse published CPython releases. Open a release page for official downloads. "
+                "Install a version separately, then refresh installed interpreters."
+            )
+        panel.add_widget(_label(note_text, 11, _MUTED, height=dp(64)))
+        picker = Spinner(
+            text="Loading Python releases…", values=(),
+            size_hint_y=None, height=dp(42),
+            background_normal="", background_color=_PANEL_ALT, color=_TEXT,
+        )
+        panel.add_widget(picker)
+        details = _label("Release details will appear here.", 11, _MUTED, height=dp(68))
+        panel.add_widget(details)
+        status = _label("Loading official Python release metadata…", 11, _MUTED)
+        panel.add_widget(status)
+        controls = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(5))
+        refresh = _button("Refresh", None, 82)
+        open_page = _button("Open release page", None, 145, _ACCENT)
+        close = _button("Close", None, 72)
+        controls.add_widget(refresh)
+        controls.add_widget(open_page)
+        controls.add_widget(WidgetSpacer())
+        controls.add_widget(close)
+        panel.add_widget(controls)
+        popup = self._popup("Python Release Catalog", panel, (0.95, 0.76))
+        releases = []
+        labels = []
+
+        def update_details(*_):
+            try:
+                release = releases[labels.index(picker.text)]
+            except (ValueError, IndexError):
+                details.text = "Select a published release."
+                return
+            details.text = (
+                f"{release['kind']}  •  {release['lifecycle']} lifecycle\n"
+                f"{release['stage']}\nReleased: {release['date'] or 'date unavailable'}"
+            )
+
+        picker.bind(text=update_details)
+
+        def finish_load(found, error):
+            refresh.disabled = False
+            if error is not None:
+                status.text = f"Could not load catalog: {error}"
+                status.color = _RED
+                return
+            releases[:] = found
+            labels[:] = [
+                f"Python {item['version']}  |  {item['stage']}  |  {item['date']}"
+                for item in found
+            ]
+            picker.values = labels
+            picker.text = labels[0] if labels else "No published releases found"
+            status.text = f"Loaded {len(found)} published release entries from python.org."
+            status.color = _MUTED
+            update_details()
+
+        def load(*_):
+            refresh.disabled = True
+            status.text = "Connecting to python.org…"
+            status.color = _MUTED
+
+            def worker():
+                try:
+                    result = fetch_python_releases()
+                    Clock.schedule_once(
+                        lambda _dt, data=result: finish_load(data, None), 0
+                    )
+                except Exception as exc:
+                    Clock.schedule_once(
+                        lambda _dt, error=exc: finish_load([], error), 0
+                    )
+
+            self._python_catalog_thread = threading.Thread(
+                target=worker, daemon=True, name="PyForge-Python-Release-Catalog"
+            )
+            self._python_catalog_thread.start()
+
+        def open_selected(*_):
+            try:
+                release = releases[labels.index(picker.text)]
+                self._open_external_url(python_release_url(release))
+            except (ValueError, IndexError):
+                self.show_message("No release selected", "Choose a Python release first.")
+            except Exception as exc:
+                self.show_message("Could not open release page", str(exc))
+
+        refresh.bind(on_release=load)
+        open_page.bind(on_release=open_selected)
+        close.bind(on_release=lambda *_: popup.dismiss())
+        popup.open()
+        load()
+
+    def manage_git(self, *_):
+        if not self.current_project:
+            self.show_message("No project open", "Open a project before using Git.")
+            return
+
+        root = str(self.current_project)
+        panel = BoxLayout(orientation="vertical", padding=dp(8), spacing=dp(5))
+        scroll = ScrollView(do_scroll_x=False, bar_width=dp(3))
+        body = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(5))
+        body.bind(minimum_height=body.setter("height"))
+        scroll.add_widget(body)
+        panel.add_widget(scroll)
+
+        status = _label("Checking repository…", 11, _MUTED)
+        body.add_widget(status)
+        status_view = _text_input("No repository information loaded.", multiline=True, readonly=True)
+        status_view.height = dp(125)
+        body.add_widget(status_view)
+
+        first_actions = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(5))
+        refresh_button = _button("Refresh", None, 82)
+        init_button = _button("Initialize", None, 92)
+        stage_button = _button("Stage all", None, 92)
+        unstage_button = _button("Unstage all", None, 100)
+        first_actions.add_widget(refresh_button)
+        first_actions.add_widget(init_button)
+        body.add_widget(first_actions)
+        second_actions = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(5))
+        second_actions.add_widget(stage_button)
+        second_actions.add_widget(unstage_button)
+        body.add_widget(second_actions)
+
+        body.add_widget(_label("Commit", 12, _TEXT, True))
+        message_field = _text_input(hint="Commit message")
+        name_field = _text_input(hint="Author name")
+        email_field = _text_input(hint="Author email")
+        if self.settings_store is not None and self.settings_store.exists("git_identity"):
+            identity = self.settings_store.get("git_identity")
+            name_field.text = identity.get("name", "")
+            email_field.text = identity.get("email", "")
+        body.add_widget(message_field)
+        identity_row = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(5))
+        identity_row.add_widget(name_field)
+        identity_row.add_widget(email_field)
+        body.add_widget(identity_row)
+        commit_button = _button("Commit staged changes", None, None, _ACCENT)
+        body.add_widget(commit_button)
+
+        body.add_widget(_label("Branches", 12, _TEXT, True))
+        branch_row = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(5))
+        branch_picker = Spinner(
+            text="No branches", values=(),
+            background_normal="", background_color=_PANEL_ALT, color=_TEXT,
+        )
+        branch_name = _text_input(hint="New branch name")
+        branch_row.add_widget(branch_picker)
+        branch_row.add_widget(branch_name)
+        body.add_widget(branch_row)
+        branch_actions = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(5))
+        create_branch_button = _button("Create + switch", None, 130)
+        switch_branch_button = _button("Switch branch", None, 120)
+        branch_actions.add_widget(create_branch_button)
+        branch_actions.add_widget(switch_branch_button)
+        body.add_widget(branch_actions)
+
+        body.add_widget(_label("Remote", 12, _TEXT, True))
+        remote_row = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(5))
+        remote_name = _text_input("origin", hint="Remote name")
+        remote_url = _text_input(hint="HTTPS or SSH remote URL")
+        remote_row.add_widget(remote_name)
+        remote_row.add_widget(remote_url)
+        body.add_widget(remote_row)
+        add_remote_button = _button("Add remote", None, None)
+        body.add_widget(add_remote_button)
+        remote_picker = Spinner(
+            text="No remotes", values=("No remotes",),
+            background_normal="", background_color=_PANEL_ALT, color=_TEXT,
+        )
+        body.add_widget(remote_picker)
+        credentials_row = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(5))
+        remote_user = _text_input(hint="Username, if required")
+        remote_token = _text_input(hint="Access token, used once")
+        remote_token.password = True
+        credentials_row.add_widget(remote_user)
+        credentials_row.add_widget(remote_token)
+        body.add_widget(credentials_row)
+        remote_actions = BoxLayout(size_hint_y=None, height=dp(40), spacing=dp(5))
+        pull_button = _button("Pull", None, 88)
+        push_button = _button("Push", None, 88)
+        remote_actions.add_widget(pull_button)
+        remote_actions.add_widget(push_button)
+        body.add_widget(remote_actions)
+
+        body.add_widget(_label("Recent commits", 12, _TEXT, True))
+        history_view = _text_input("No commits yet.", multiline=True, readonly=True)
+        history_view.height = dp(115)
+        body.add_widget(history_view)
+        close_button = _button("Close", None, 80)
+        body.add_widget(close_button)
+
+        popup = self._popup("Git", panel, (0.97, 0.9))
+        busy = {"value": False}
+        controls = [
+            refresh_button, init_button, stage_button, unstage_button,
+            commit_button, create_branch_button, switch_branch_button,
+            add_remote_button, pull_button, push_button,
+        ]
+
+        def apply_snapshot(data):
+            snapshot = data["status"]
+            lines = [
+                f"Repository: {snapshot['root']}",
+                f"Branch: {snapshot['branch']}",
+                f"Staged: {len(snapshot['staged'])}   Modified: {len(snapshot['unstaged'])}   Untracked: {len(snapshot['untracked'])}",
+                "",
+            ]
+            lines.extend(
+                f"[STAGED {item['change']}] {item['path']}"
+                for item in snapshot["staged"]
+            )
+            lines.extend(f"[MODIFIED] {item}" for item in snapshot["unstaged"])
+            lines.extend(f"[UNTRACKED] {item}" for item in snapshot["untracked"])
+            status_view.text = "\n".join(lines)
+            status.text = f"Git repository ready • {snapshot['branch']}"
+            status.color = _GREEN
+            branches = data["branches"]
+            branch_picker.values = branches
+            branch_picker.text = (
+                snapshot["branch"] if snapshot["branch"] in branches
+                else (branches[0] if branches else "No branches")
+            )
+            remotes = data["remotes"]
+            names = [item["name"] for item in remotes]
+            remote_picker.values = names or ("No remotes",)
+            remote_picker.text = names[0] if names else "No remotes"
+            if remotes:
+                selected_remote = next(
+                    (item for item in remotes if item["name"] == remote_picker.text),
+                    remotes[0],
+                )
+                remote_name.text = selected_remote["name"]
+                remote_url.text = selected_remote["url"]
+            history_view.text = "\n".join(
+                f"{item['id']}  {item['message']}\n    {item['author']}"
+                for item in data["history"]
+            ) or "No commits yet."
+
+        def finish_action(label, result, error, callback):
+            busy["value"] = False
+            for control in controls:
+                control.disabled = False
+            remote_token.text = ""
+            if error is not None:
+                status.text = f"{label} failed: {error}"
+                status.color = _RED
+                return
+            status.text = f"{label} complete."
+            status.color = _GREEN
+            if callback:
+                callback(result)
+
+        def run_action(label, operation, callback=None):
+            if busy["value"]:
+                return
+            busy["value"] = True
+            for control in controls:
+                control.disabled = True
+            status.text = f"{label}…"
+            status.color = _MUTED
+
+            def worker():
+                try:
+                    result = operation()
+                    error = None
+                except Exception as exc:
+                    result = None
+                    error = exc
+                Clock.schedule_once(
+                    lambda _dt, value=result, failure=error: finish_action(
+                        label, value, failure, callback
+                    ),
+                    0,
+                )
+
+            self._git_thread = threading.Thread(
+                target=worker, daemon=True, name="PyForge-Git-Operation"
+            )
+            self._git_thread.start()
+
+        def refresh_data(*_):
+            def worker_operation():
+                return {
+                    "status": repository_status(root),
+                    "branches": list_branches(root),
+                    "remotes": list_remotes(root),
+                    "history": recent_history(root),
+                }
+            run_action("Refreshing Git state", worker_operation, apply_snapshot)
+
+        def after_change(_result=None):
+            refresh_data()
+
+        def initialize(*_):
+            run_action("Initializing repository", lambda: init_repository(root), after_change)
+
+        def stage(*_):
+            run_action("Staging project files", lambda: stage_all(root), after_change)
+
+        def unstage(*_):
+            run_action("Unstaging changes", lambda: unstage_all(root), after_change)
+
+        def commit(*_):
+            message = message_field.text.strip()
+            author = name_field.text.strip()
+            email = email_field.text.strip()
+            if self.settings_store is not None and author and email:
+                self.settings_store.put("git_identity", name=author, email=email)
+            run_action(
+                "Creating commit",
+                lambda: commit_changes(root, message, author, email),
+                after_change,
+            )
+
+        def create_new_branch(*_):
+            name = branch_name.text.strip()
+            run_action("Creating branch", lambda: create_branch(root, name), after_change)
+
+        def switch_existing_branch(*_):
+            name = branch_picker.text.strip()
+            run_action("Switching branch", lambda: switch_branch(root, name), after_change)
+
+        def add_new_remote(*_):
+            name = remote_name.text.strip()
+            url = remote_url.text.strip()
+            run_action("Adding remote", lambda: add_remote(root, name, url), after_change)
+
+        def sync_remote(operation):
+            remote = remote_picker.text.strip()
+            username = remote_user.text.strip() or None
+            token = remote_token.text or None
+            if remote == "No remotes":
+                self.show_message("No remote configured", "Add a remote URL first.")
+                return
+            if operation == "pull":
+                action = lambda: pull_remote(root, remote, username, token)
+            else:
+                action = lambda: push_remote(root, remote, username, token)
+            label = "Pull" if operation == "pull" else "Push"
+            run_action(f"{label} {remote}", action, after_change)
+
+        refresh_button.bind(on_release=refresh_data)
+        init_button.bind(on_release=initialize)
+        stage_button.bind(on_release=stage)
+        unstage_button.bind(on_release=unstage)
+        commit_button.bind(on_release=commit)
+        create_branch_button.bind(on_release=create_new_branch)
+        switch_branch_button.bind(on_release=switch_existing_branch)
+        add_remote_button.bind(on_release=add_new_remote)
+        pull_button.bind(on_release=lambda *_: sync_remote("pull"))
+        push_button.bind(on_release=lambda *_: sync_remote("push"))
+        close_button.bind(on_release=lambda *_: popup.dismiss())
+        popup.open()
+        refresh_data()
+
     def manage_interpreters(self, *_):
         if self.is_android:
-            self.show_message(
-                "Python runtime",
-                "Android uses the Python interpreter bundled with PyForge. "
-                "Desktop interpreter management is not available in the APK.",
-            )
+            self.show_python_release_catalog()
             return
 
         panel = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(8))
@@ -1394,6 +1795,7 @@ class PyForgeApp(App):
         use = _button("Use interpreter", None, 135, _ACCENT)
         cancel = _button("Close", None, 85)
         controls.add_widget(WidgetSpacer())
+        controls.add_widget(_button("Release catalog", self.show_python_release_catalog, 120))
         controls.add_widget(refresh)
         controls.add_widget(cancel)
         controls.add_widget(use)
