@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - master
+      - migration/kivy-cross-platform
   workflow_dispatch:
 
 concurrency:
