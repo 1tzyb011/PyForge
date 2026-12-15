@@ -1,6 +1,9 @@
 name: Test Kivy migration
 
 on:
+  push:
+    branches:
+      - feature/kivy-git-python-catalog
   pull_request:
     branches:
       - master
