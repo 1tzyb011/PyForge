@@ -12,6 +12,7 @@ from PySide6.QtUiTools import QUiLoader
 
 from python_code_editor import PythonCodeEditor
 from Core.window_registry import retain_window, switch_window
+from Core.responsive import configure_responsive_window
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -61,6 +62,7 @@ class ScriptEditor(QObject):
     def __init__(self, file_path=None):
         super().__init__()
         self.window = _load_script_ui()
+        configure_responsive_window(self.window)
         self.window.installEventFilter(self)
         self.window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.editor = self.window.findChild(PythonCodeEditor, "CodeEditor")
